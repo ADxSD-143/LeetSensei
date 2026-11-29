@@ -14,7 +14,7 @@ Built with zero runtime dependencies, no telemetry, and no required paid service
 1. You solve a problem on LeetCode and it is judged **Accepted**.
 2. LeetSensei reads the submission (source code, language, problem id, title, difficulty and official topic tags).
 3. It writes the solution into your own GitHub repository, once per applicable topic:
-4. making few changes again
+4. making few changes
 
 ```text
 your-solutions-repo/
