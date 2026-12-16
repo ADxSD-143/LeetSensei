@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800">
+<image href="01-connect.png" width="1280" height="800"/>
+<circle cx="300" cy="320" r="52" fill="none" stroke="#ff3030" stroke-width="12"/><circle cx="300" cy="320" r="28" fill="#d71920" stroke="white" stroke-width="4"/><text x="300" y="332" text-anchor="middle" font-family="Arial" font-size="32" font-weight="bold" fill="white">1</text>
+</svg>
