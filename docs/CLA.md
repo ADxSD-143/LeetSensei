@@ -88,10 +88,10 @@ blank.
 
 Name:  
 Signature:  
-Date:  
+Date:
 
 **Accepted by proposed assignee**
 
 Name: Aditya Narayan  
 Signature:  
-Date:  
+Date:
