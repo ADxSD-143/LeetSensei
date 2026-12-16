@@ -12,9 +12,11 @@ import {
   fetchQuestion,
   fetchSubmissionDetails,
   fetchSubmissionList,
+  isNumericId,
   readCsrfToken,
   type LeetCodeRequestOptions,
 } from './graphql';
+import { isAcceptedStatus, isPendingStatus } from '../../core/normalize';
 import { assembleRawSubmission, pickUnprocessedSubmission, type LeetCodeQuestion } from './parse';
 
 /**
@@ -105,6 +107,10 @@ export function startLeetCodeAdapter(options: AdapterOptions): AdapterHandle {
   let pollDeadline = 0;
   let lastPathname = scope.pathname;
   let stopped = false;
+  /** True while an API check is expected, i.e. just after a submit. */
+  let polling = false;
+  /** Suppresses repeated "nothing to report yet" lines in the log. */
+  let lastNoVerdictNote = '';
 
   const diagnostic = (message: string): void => {
     logger.info(message);
@@ -134,11 +140,13 @@ export function startLeetCodeAdapter(options: AdapterOptions): AdapterHandle {
       pollTimer = null;
     }
     pollDeadline = 0;
+    polling = false;
   };
 
   /** Polls after a submit until a verdict appears or the window elapses. */
   const startPolling = (): void => {
     if (stopped || pollTimer !== null) return;
+    polling = true;
     pollDeadline = Date.now() + POLL_DURATION_MS;
     pollTimer = setIntervalImpl(() => {
       if (Date.now() > pollDeadline) {
@@ -160,11 +168,22 @@ export function startLeetCodeAdapter(options: AdapterOptions): AdapterHandle {
     }
   };
 
+  /** One line per distinct reason, so a 45-second poll does not flood the log. */
+  const noteNoVerdict = (reason: string): void => {
+    if (lastNoVerdictNote === reason) return;
+    lastNoVerdictNote = reason;
+    diagnostic(`Waiting for a verdict: ${reason}.`);
+  };
+
   const runScan = async (): Promise<void> => {
+    // The DOM verdict panel only exists after a submission and its markup is not
+    // a contract we control. It is therefore a trigger, never a gate or verdict:
+    // a stale Wrong Answer rendered from an earlier submission must never stop
+    // polling for a newer Accepted result, and the API decides every verdict.
     const verdict = pickResultVerdict(collectResultNodes(root));
-    if (verdict !== 'accepted') {
-      // Nothing to do: this is either judging, a rejection, or no verdict yet.
-      if (verdict === 'rejected') stopPolling();
+    if (verdict === 'none' && !polling) {
+      // Not after a submit and nothing on screen: nothing to do. This is the
+      // normal state on a freshly opened problem page.
       return;
     }
 
@@ -176,21 +195,68 @@ export function startLeetCodeAdapter(options: AdapterOptions): AdapterHandle {
 
     requestOptions.csrfToken = readCsrfToken(root);
 
-    const entries = await fetchSubmissionList(titleSlug, 10, requestOptions);
-    const candidate = pickUnprocessedSubmission(entries, processed);
-    if (candidate === null) return;
+    let entries: Awaited<ReturnType<typeof fetchSubmissionList>>;
+    try {
+      entries = await fetchSubmissionList(titleSlug, 10, requestOptions);
+    } catch (error) {
+      const known = toLeetSenseiError(error, 'extraction_failed');
+      diagnostic(`Could not read the submission list for "${titleSlug}": ${known.message}`);
+      throw error;
+    }
 
-    // The verdict panel can lag behind the list; never trust the panel alone.
-    if (candidate.status.trim() !== 'Accepted') {
-      remember(candidate.id);
+    const candidate = pickUnprocessedSubmission(entries, processed);
+    if (candidate === null) {
+      noteNoVerdict('the newest submission was already processed');
       return;
     }
 
-    const details = await fetchSubmissionDetails(candidate.id, requestOptions);
-    if ((details.status ?? '').trim() !== 'Accepted') {
+    if (!isNumericId(candidate.id)) {
+      remember(candidate.id);
+      diagnostic(`Ignoring malformed submission id "${candidate.id}".`);
+      return;
+    }
+
+    // The page panel can lag behind the API, so the API is what decides.
+    if (!isAcceptedStatus(candidate.status)) {
+      if (candidate.status.trim() === '' || isPendingStatus(candidate.status)) {
+        // Still judging: keep polling, but do not consume the id yet.
+        noteNoVerdict('the newest submission has no verdict yet (still judging)');
+        return;
+      }
       remember(candidate.id);
       diagnostic(
-        `Submission ${candidate.id} reported "${details.status ?? 'unknown'}", so it was not synced.`,
+        `Submission ${candidate.id} reported "${candidate.status}", so it was not synced.`,
+      );
+      // Keep the polling window open: a newer Accepted submission may arrive
+      // before it closes, and a previous Wrong Answer must never hide it.
+      return;
+    }
+
+    let details: Awaited<ReturnType<typeof fetchSubmissionDetails>>;
+    try {
+      details = await fetchSubmissionDetails(candidate.id, requestOptions);
+    } catch (error) {
+      const known = toLeetSenseiError(error, 'extraction_failed');
+      diagnostic(`Could not read submission ${candidate.id}: ${known.message}`);
+      return;
+    }
+
+    if (details.submissionId?.trim() !== candidate.id) {
+      diagnostic(
+        `LeetCode returned details for submission ${details.submissionId ?? 'unknown'} while checking ${candidate.id}, so it was not synced.`,
+      );
+      return;
+    }
+
+    if (!isAcceptedStatus(details.status ?? '')) {
+      const detailStatus = (details.status ?? '').trim();
+      if (detailStatus === '' || isPendingStatus(detailStatus)) {
+        noteNoVerdict('the submission details have no verdict yet (still judging)');
+        return;
+      }
+      remember(candidate.id);
+      diagnostic(
+        `Submission ${candidate.id} reported "${detailStatus || 'unknown'}", so it was not synced.`,
       );
       return;
     }
@@ -206,6 +272,7 @@ export function startLeetCodeAdapter(options: AdapterOptions): AdapterHandle {
 
     remember(candidate.id);
     stopPolling();
+    lastNoVerdictNote = '';
     options.onAccepted({ raw, titleSlug, submissionId: candidate.id });
   };
 
@@ -224,13 +291,24 @@ export function startLeetCodeAdapter(options: AdapterOptions): AdapterHandle {
   };
 
   const handleClick = (event: Event): void => {
+    // Any click is a chance that a submission just started, so a short scan is
+    // cheap insurance. The explicit submit-control check then opens the longer
+    // polling window, and detection never depends on the label alone.
+    scheduleScan(POLL_INTERVAL_MS);
+
     const target = event.target;
     if (!(target instanceof Element)) return;
     const control = target.closest('button, [role="button"], a');
     if (control === null) return;
-    if (!isSubmitControl(control.textContent)) return;
+    if (!isSubmitControl(control.textContent)) {
+      // LeetCode sometimes renders the submit control with the label in a child
+      // node while the click lands on a wrapper, so fall back to its test hook.
+      const hooked = control.closest('[data-e2e-locator="console-submit-button"]');
+      if (hooked === null && control.getAttribute('data-e2e-locator') !== 'console-submit-button') {
+        return;
+      }
+    }
     startPolling();
-    scheduleScan(POLL_INTERVAL_MS);
   };
 
   const checkUrl = (): void => {
@@ -240,7 +318,12 @@ export function startLeetCodeAdapter(options: AdapterOptions): AdapterHandle {
     scheduleScan();
   };
 
-  const observer = new MutationObserver(() => scheduleScan());
+  // LeetCode's editor re-renders constantly while typing, so a mutation is only
+  // a reason to look once the page is idle, never a trigger for an API call on
+  // its own. While a submission is pending, the poll interval owns the cadence.
+  const observer = new MutationObserver(() => {
+    if (!polling) scheduleScan();
+  });
   const observeTarget = options.observeTarget ?? document.body;
   if (observeTarget) {
     observer.observe(observeTarget, { childList: true, subtree: true, characterData: true });

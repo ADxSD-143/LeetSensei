@@ -45,6 +45,20 @@ export interface Viewer {
   scopes: string[];
 }
 
+export interface CreateRepoInput {
+  name: string;
+  isPrivate: boolean;
+  description?: string;
+}
+
+export interface CreateRepoResult {
+  owner: string;
+  name: string;
+  fullName: string;
+  defaultBranch: string;
+  isPrivate: boolean;
+}
+
 export interface RepoListItem {
   owner: string;
   name: string;
@@ -58,6 +72,8 @@ export interface GithubClient {
   getRepo(ref: RepoRef): Promise<RepoInfo>;
   /** Repositories the authenticated user can push to, most recently updated first. */
   listRepos(): Promise<RepoListItem[]>;
+  /** Creates a repository owned by the authenticated user and returns it. */
+  createRepo(input: CreateRepoInput): Promise<CreateRepoResult>;
   listBranches(ref: RepoRef): Promise<string[]>;
   getBranchSha(ref: RepoRef): Promise<string | null>;
   getCommitTreeSha(ref: RepoRef, commitSha: string): Promise<string>;

@@ -46,6 +46,12 @@ async function makeHarness(options: HarnessOptions = {}) {
   return { area, repository, client, coordinator };
 }
 
+async function loadLedger(repository: StateRepository) {
+  const result = await repository.loadSolveLedger();
+  if (result.status === 'recovery-required') throw new Error(result.reason);
+  return result.ledger;
+}
+
 const ARRAY_DIR = 'Array/0217-contains-duplicate';
 const HASH_DIR = 'Hash-Table/0217-contains-duplicate';
 const MANIFEST_PATH = '.leetcode-tracker/manifest.json';
@@ -367,6 +373,55 @@ describe('coordinator: revisions', () => {
   });
 });
 
+describe('coordinator: creating a destination repository', () => {
+  it('creates the repository and adopts it as the destination', async () => {
+    const { client, repository, coordinator } = await makeHarness();
+    const created = await coordinator.createRepo('leetcode-solutions', false);
+
+    expect(created).toMatchObject({ owner: 'student', name: 'leetcode-solutions' });
+    expect(client.createdRepos).toEqual([
+      {
+        name: 'leetcode-solutions',
+        isPrivate: false,
+        description: 'LeetCode solutions, organized by topic.',
+      },
+    ]);
+
+    const settings = await repository.loadSettings();
+    expect(settings.repoOwner).toBe('student');
+    expect(settings.repoName).toBe('leetcode-solutions');
+    expect(settings.branch).toBe('main');
+  });
+
+  it('trims the requested name', async () => {
+    const { client, coordinator } = await makeHarness();
+    await coordinator.createRepo('  my-solutions  ', false);
+    expect(client.createdRepos[0]?.name).toBe('my-solutions');
+  });
+
+  it('does not silently widen the stored authorization scope when creating a private repository', async () => {
+    const { repository, coordinator } = await makeHarness();
+    await coordinator.createRepo('private-solutions', true);
+    const settings = await repository.loadSettings();
+    expect(settings.authScope).toBe('public_repo');
+  });
+
+  it('rejects an invalid repository name without calling GitHub', async () => {
+    const { client, coordinator } = await makeHarness();
+    await expect(coordinator.createRepo('not a valid name!', false)).rejects.toMatchObject({
+      code: 'validation_failed',
+    });
+    expect(client.createdRepos).toHaveLength(0);
+  });
+
+  it('requires a connected account', async () => {
+    const { coordinator } = await makeHarness({ connected: false });
+    await expect(coordinator.createRepo('solutions', false)).rejects.toMatchObject({
+      code: 'auth_required',
+    });
+  });
+});
+
 describe('coordinator: restore and data controls', () => {
   it('restores manifest and revisions into a fresh profile', async () => {
     const client = new FakeGithubClient();
@@ -497,5 +552,175 @@ describe('coordinator: destination verification', () => {
 
     const check = await coordinator.checkAccess('student', 'solutions', 'main');
     expect(check.isPrivate).toBe(true);
+  });
+});
+
+describe('coordinator: immutable solve ledger', () => {
+  it('blocks overview and accepted solves while ledger recovery is required', async () => {
+    const { area, client, repository, coordinator } = await makeHarness();
+    const raw = { schemaVersion: 99, opaque: { earnedXp: 777 }, solves: { preserved: true } };
+    await area.set(STORAGE_KEYS.solves, raw);
+
+    expect((await repository.loadSolveLedger()).status).toBe('recovery-required');
+    await expect(coordinator.getOverview()).rejects.toMatchObject({
+      code: 'ranking_recovery_required',
+    });
+    await expect(coordinator.handleAccepted(makeRaw())).rejects.toMatchObject({
+      code: 'ranking_recovery_required',
+    });
+
+    expect(await area.get(STORAGE_KEYS.solves)).toEqual(raw);
+    expect(await area.get(STORAGE_KEYS.manifest)).toBeUndefined();
+    expect(client.headFileCount()).toBe(0);
+  });
+
+  it('records a solve even when source extraction fails and GitHub is unavailable', async () => {
+    const { repository, coordinator } = await makeHarness({ connected: false });
+    const status = await coordinator.handleAccepted(makeRaw({ code: '', language: '' }));
+    expect(status.phase).toBe('detected');
+
+    const ledger = await loadLedger(repository);
+    expect(Object.keys(ledger.solves)).toEqual(['0217']);
+    expect(ledger.solves['0217']?.awardedXp).toBe(15);
+  });
+
+  it('records a solve when GitHub sync fails after the solve', async () => {
+    const { client, repository, coordinator } = await makeHarness();
+    client.networkFailures = 100;
+    const status = await coordinator.handleAccepted(makeRaw());
+    expect(status.phase).toBe('failed');
+
+    const ledger = await loadLedger(repository);
+    expect(ledger.solves['0217']?.awardedXp).toBe(15);
+  });
+
+  it('awards no additional XP for a second language accepted submission', async () => {
+    const { repository, coordinator } = await makeHarness();
+    await coordinator.handleAccepted(makeRaw());
+    await coordinator.handleAccepted(
+      makeRaw({
+        submissionId: '987654321',
+        language: 'cpp',
+        code: 'class Solution {\npublic:\n  bool f() { return true; }\n};\n',
+      }),
+    );
+    const ledger = await loadLedger(repository);
+    expect(Object.keys(ledger.solves)).toHaveLength(1);
+    expect(ledger.solves['0217']?.awardedXp).toBe(15);
+  });
+
+  it('never reduces awarded XP when a later submission reports a lighter difficulty', async () => {
+    const { repository, coordinator } = await makeHarness();
+    await coordinator.handleAccepted(makeRaw({ difficulty: 'Hard' }));
+    expect((await loadLedger(repository)).solves['0217']?.awardedXp).toBe(30);
+
+    await coordinator.handleAccepted(makeRaw({ submissionId: '222222222', difficulty: 'Medium' }));
+    const ledger = await loadLedger(repository);
+    expect(ledger.solves['0217']?.difficulty).toBe('Medium');
+    expect(ledger.solves['0217']?.awardedXp).toBe(30);
+  });
+
+  it('does not award solve XP for review actions', async () => {
+    const { repository, coordinator } = await makeHarness();
+    await coordinator.handleAccepted(makeRaw());
+    const before = await loadLedger(repository);
+
+    await coordinator.reviewProblem('0217', 'easy');
+    await coordinator.reviewProblem('0217', 'hard');
+    const after = await loadLedger(repository);
+    expect(after.solves['0217']?.awardedXp).toBe(before.solves['0217']?.awardedXp);
+  });
+
+  it('serialises concurrent accepts without losing solves', async () => {
+    const { repository, coordinator } = await makeHarness();
+    await Promise.all([
+      coordinator.handleAccepted(
+        makeRaw({
+          submissionId: '1001',
+          problemId: '1',
+          titleSlug: 'one',
+          problemTitle: 'One',
+          difficulty: 'Easy',
+        }),
+      ),
+      coordinator.handleAccepted(
+        makeRaw({
+          submissionId: '1002',
+          problemId: '2',
+          titleSlug: 'two',
+          problemTitle: 'Two',
+          difficulty: 'Medium',
+        }),
+      ),
+    ]);
+    const ledger = await loadLedger(repository);
+    expect(Object.keys(ledger.solves).sort()).toEqual(['0001', '0002']);
+    expect(ledger.solves['0001']?.awardedXp).toBe(15);
+    expect(ledger.solves['0002']?.awardedXp).toBe(22);
+  });
+  it('stores and preserves acceptance-rate metadata in the manifest and overview summary', async () => {
+    const { client, repository, coordinator } = await makeHarness();
+    await coordinator.handleAccepted(makeRaw({ acceptanceRate: 64.9 }));
+    const manifest = (await repository.loadManifest()).value;
+    expect(manifest.problems['0217']?.acceptanceRate).toBe(64.9);
+    expect(client.contentOf(MANIFEST_PATH)).toContain('"acceptanceRate": 64.9');
+
+    const overview = await coordinator.getOverview();
+    expect(overview.problems[0]?.acceptanceRate).toBe(64.9);
+
+    await coordinator.handleAccepted(makeRaw({ submissionId: '222222222', acceptanceRate: null }));
+    const preserved = (await repository.loadManifest()).value;
+    expect(preserved.problems['0217']?.acceptanceRate).toBe(64.9);
+
+    await coordinator.handleAccepted(makeRaw({ submissionId: '333333333', acceptanceRate: 51.2 }));
+    const updated = (await repository.loadManifest()).value;
+    expect(updated.problems['0217']?.acceptanceRate).toBe(51.2);
+  });
+
+  it('keeps acceptance-rate metadata out of XP, rank and revision decisions', async () => {
+    const withoutRate = await makeHarness();
+    await withoutRate.coordinator.handleAccepted(makeRaw({ acceptanceRate: null }));
+    const withRate = await makeHarness();
+    await withRate.coordinator.handleAccepted(makeRaw({ acceptanceRate: 85 }));
+
+    const ledgerA = await loadLedger(withoutRate.repository);
+    const ledgerB = await loadLedger(withRate.repository);
+    expect(ledgerB).toEqual(ledgerA);
+    const revisionsA = (await withoutRate.repository.loadRevisions()).value;
+    const revisionsB = (await withRate.repository.loadRevisions()).value;
+    expect(revisionsB).toEqual(revisionsA);
+    const overviewA = await withoutRate.coordinator.getOverview();
+    const overviewB = await withRate.coordinator.getOverview();
+    expect(overviewB.progress.xp).toBe(overviewA.progress.xp);
+    expect(overviewB.progress.rank).toBe(overviewA.progress.rank);
+  });
+});
+
+describe('coordinator: truncated tree safety', () => {
+  it('detects an existing file omitted from a truncated tree as a conflict', async () => {
+    const { client, coordinator } = await makeHarness();
+    await client.seedFile(`${ARRAY_DIR}/solution.py`, '# hand written\n');
+    client.truncatedTree = true;
+    client.treeOmitPaths.add(`${ARRAY_DIR}/solution.py`);
+
+    const status = await coordinator.handleAccepted(makeRaw());
+    expect(status.phase).toBe('awaiting-decision');
+    expect(status.errorCode).toBe('conflict');
+    expect(client.contentOf(`${ARRAY_DIR}/solution.py`)).toBe('# hand written\n');
+  });
+
+  it('restores tracker state from a truncated tree by verifying the path directly', async () => {
+    const client = new FakeGithubClient();
+    const first = await makeHarness({ client });
+    await first.coordinator.handleAccepted(makeRaw());
+
+    const second = await makeHarness({ client });
+    client.truncatedTree = true;
+    client.treeOmitPaths.add(MANIFEST_PATH);
+    client.treeOmitPaths.add(REVISIONS_PATH);
+    const restored = await second.coordinator.restoreFromRemote();
+    expect(restored.ok).toBe(true);
+    expect(restored.problemsAdded).toBe(1);
+    expect(restored.revisionsAdded).toBe(1);
   });
 });

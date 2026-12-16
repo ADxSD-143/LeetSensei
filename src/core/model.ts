@@ -27,6 +27,8 @@ export interface RawSubmission {
   problemTitle: string | null;
   titleSlug: string | null;
   difficulty: string | null;
+  /** LeetCode acRate, 0-100, or null when unavailable or invalid. */
+  acceptanceRate: number | null;
   tags: string[];
   submittedAt: string | null;
   url: string | null;
@@ -39,6 +41,8 @@ export interface NormalizedSubmission {
   titleSlug: string;
   slug: string;
   difficulty: Difficulty;
+  /** LeetCode acRate, 0-100, or null when unavailable or invalid. */
+  acceptanceRate: number | null;
   /** Official LeetCode topic tags, verbatim. */
   tags: string[];
   /** Deterministic folder names derived from the tags. */

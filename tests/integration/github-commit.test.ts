@@ -125,6 +125,41 @@ describe('commitFiles', () => {
     expect(client.contentOf('A/x/solution.py')).toBe('a\n');
   });
 
+  it('refuses to overwrite a path changed by a concurrent push', async () => {
+    const client = new FakeGithubClient();
+    const theirs = 'theirs\n';
+    const theirSha = await gitBlobSha1(theirs);
+    client.pushBeforeUpdate = () => {
+      // Someone changes the exact path we are about to commit.
+      client.blobs.set(theirSha, theirs);
+      const concurrent = new Map(client.files);
+      concurrent.set('A/x/solution.py', theirSha);
+      const treeSha = 'tree-concurrent-target';
+      client.trees.set(treeSha, concurrent);
+      const sha = 'commit-concurrent-target';
+      client.commits.set(sha, {
+        sha,
+        treeSha,
+        parents: client.head === null ? [] : [client.head],
+        message: 'Someone edited our target',
+      });
+      client.head = sha;
+      client.files = concurrent;
+    };
+
+    const files = [await contentFile('A/x/solution.py', 'ours\n')];
+    const outcome = await commitFiles({
+      client,
+      ref: client.ref,
+      message: 'm',
+      files,
+      remoteFiles: new Map(),
+    });
+    expect(outcome.verified).toBe(false);
+    expect(outcome.committed).toBe(false);
+    expect(client.contentOf('A/x/solution.py')).toBe(theirs);
+  });
+
   it('reports an unverified write instead of claiming success', async () => {
     const client = new FakeGithubClient();
     client.hideCommitFromBranch = true;

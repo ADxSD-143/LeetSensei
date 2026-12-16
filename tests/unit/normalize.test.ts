@@ -78,6 +78,23 @@ describe('normalizeSubmission', () => {
     });
   });
 
+  it('carries a valid acceptance rate through normalization', async () => {
+    const submission = await normalizeSubmission(makeRaw({ acceptanceRate: 64.9 }));
+    expect(submission.acceptanceRate).toBe(64.9);
+    expect(submission.metadataIncomplete).toBe(false);
+  });
+
+  it('drops an invalid acceptance rate without inventing a value', async () => {
+    const submission = await normalizeSubmission(makeRaw({ acceptanceRate: 120 }));
+    expect(submission.acceptanceRate).toBeNull();
+  });
+
+  it('leaves a missing acceptance rate nullable', async () => {
+    const submission = await normalizeSubmission(makeRaw({ acceptanceRate: null }));
+    expect(submission.acceptanceRate).toBeNull();
+    expect(submission.metadataIncomplete).toBe(false);
+  });
+
   it('handles missing metadata without inventing values', async () => {
     const submission = await normalizeSubmission(
       makeRaw({ problemId: null, difficulty: null, tags: [] }),

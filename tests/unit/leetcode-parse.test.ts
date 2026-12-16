@@ -6,6 +6,7 @@ import {
   parseSubmissionDetailsResponse,
   parseSubmissionListResponse,
   parseTimestamp,
+  parseAcceptanceRate,
   pickUnprocessedSubmission,
 } from '../../src/adapters/leetcode/parse';
 
@@ -18,6 +19,7 @@ const QUESTION_FIXTURE = {
       title: 'Contains Duplicate',
       titleSlug: 'contains-duplicate',
       difficulty: 'Easy',
+      acRate: 64.89362212787746,
       topicTags: [
         { name: 'Array', slug: 'array' },
         { name: 'Hash Table', slug: 'hash-table' },
@@ -40,6 +42,7 @@ const DETAILS_FIXTURE = {
         title: 'Contains Duplicate',
         titleSlug: 'contains-duplicate',
         difficulty: 'Easy',
+        acRate: 55.5,
         topicTags: [{ name: 'Array' }],
       },
     },
@@ -74,6 +77,35 @@ describe('parseTimestamp', () => {
   });
 });
 
+describe('parseAcceptanceRate', () => {
+  it('accepts finite percentages from 0 through 100', () => {
+    expect(parseAcceptanceRate(64.89362212787746)).toBe(64.89362212787746);
+    expect(parseAcceptanceRate('42.5')).toBe(42.5);
+    expect(parseAcceptanceRate(0)).toBe(0);
+    expect(parseAcceptanceRate(100)).toBe(100);
+  });
+
+  it('rejects missing, non-numeric, non-finite and out-of-range values', () => {
+    for (const value of [
+      null,
+      undefined,
+      '',
+      'abc',
+      '64%',
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      -0.01,
+      100.01,
+      140,
+      {},
+      true,
+    ]) {
+      expect(parseAcceptanceRate(value)).toBeNull();
+    }
+  });
+});
+
 describe('parseQuestionResponse', () => {
   it('reads the question metadata and tags', () => {
     expect(parseQuestionResponse(QUESTION_FIXTURE)).toEqual({
@@ -82,6 +114,7 @@ describe('parseQuestionResponse', () => {
       title: 'Contains Duplicate',
       titleSlug: 'contains-duplicate',
       difficulty: 'Easy',
+      acceptanceRate: 64.89362212787746,
       tags: ['Array', 'Hash Table'],
     });
   });
@@ -91,7 +124,21 @@ describe('parseQuestionResponse', () => {
       titleSlug: 'two-sum',
       tags: [],
       difficulty: null,
+      acceptanceRate: null,
     });
+  });
+
+  it('rejects an invalid acceptance rate without inventing a value', () => {
+    expect(
+      parseQuestionResponse({
+        data: { question: { titleSlug: 'two-sum', acRate: 'not-a-number' } },
+      })?.acceptanceRate,
+    ).toBeNull();
+    expect(
+      parseQuestionResponse({
+        data: { question: { titleSlug: 'two-sum', acRate: 140 } },
+      })?.acceptanceRate,
+    ).toBeNull();
   });
 
   it('returns null for unusable input', () => {
@@ -113,6 +160,7 @@ describe('parseSubmissionDetailsResponse', () => {
     });
     expect(details?.timestamp).toBe(new Date(1709618828 * 1000).toISOString());
     expect(details?.question?.tags).toEqual(['Array']);
+    expect(details?.question?.acceptanceRate).toBe(55.5);
   });
 
   it('tolerates a missing language object', () => {
@@ -175,6 +223,7 @@ describe('assembleRawSubmission', () => {
       titleSlug: 'contains-duplicate',
       difficulty: 'Easy',
       tags: ['Array', 'Hash Table'],
+      acceptanceRate: 64.89362212787746,
     });
     expect(raw.url?.endsWith('/problems/contains-duplicate/')).toBe(true);
   });
@@ -189,6 +238,24 @@ describe('assembleRawSubmission', () => {
     });
     expect(fromDetails.problemId).toBe('217');
     expect(fromDetails.tags).toEqual(['Array']);
+    expect(fromDetails.acceptanceRate).toBe(55.5);
+
+    const rateFallback = assembleRawSubmission({
+      submissionId: '3',
+      details: parseSubmissionDetailsResponse(DETAILS_FIXTURE),
+      question: {
+        questionId: '217',
+        frontendId: '217',
+        title: 'Contains Duplicate',
+        titleSlug: 'contains-duplicate',
+        difficulty: 'Easy',
+        acceptanceRate: null,
+        tags: ['Array'],
+      },
+      titleSlugFromUrl: 'contains-duplicate',
+      url: '',
+    });
+    expect(rateFallback.acceptanceRate).toBe(55.5);
 
     const fromUrl = assembleRawSubmission({
       submissionId: '2',
@@ -212,6 +279,7 @@ describe('assembleRawSubmission', () => {
     expect(raw.status).toBe('');
     expect(raw.code).toBe('');
     expect(raw.tags).toEqual([]);
+    expect(raw.acceptanceRate).toBeNull();
   });
 });
 
@@ -224,9 +292,24 @@ describe('coerceRawSubmission', () => {
         language: 'python3',
         code: 'x',
         problemId: 217,
+        acceptanceRate: 72.5,
         tags: ['Array', 5],
       }),
-    ).toMatchObject({ submissionId: '1', problemId: '217', tags: ['Array'] });
+    ).toMatchObject({
+      submissionId: '1',
+      problemId: '217',
+      acceptanceRate: 72.5,
+      tags: ['Array'],
+    });
+  });
+
+  it('drops an invalid acceptance rate instead of inventing one', () => {
+    const raw = coerceRawSubmission({
+      submissionId: '1',
+      status: 'Accepted',
+      acceptanceRate: 120,
+    });
+    expect(raw?.acceptanceRate).toBeNull();
   });
 
   it('rejects payloads without an id or status', () => {
@@ -247,6 +330,7 @@ describe('coerceRawSubmission', () => {
       problemTitle: null,
       titleSlug: null,
       difficulty: null,
+      acceptanceRate: null,
       tags: [],
       submittedAt: null,
       url: null,

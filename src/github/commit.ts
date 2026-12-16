@@ -56,7 +56,8 @@ type AttemptResult =
       treeSha: string;
       writtenPaths: string[];
       skippedPaths: string[];
-    };
+    }
+  | { kind: 'concurrent'; treeSha: string };
 
 async function isCommitOnBranch(
   client: GithubClient,
@@ -77,6 +78,19 @@ export async function commitFiles(input: CommitInput): Promise<CommitOutcome> {
     try {
       const result = await attemptCommit(input, attempt);
       if (result.kind === 'done') return result.outcome;
+      if (result.kind === 'concurrent') {
+        // Never rebase over a concurrent change to one of our target paths.
+        // The caller will re-read the repository and re-run conflict detection.
+        return {
+          committed: false,
+          commitSha: null,
+          treeSha: result.treeSha,
+          writtenPaths: [],
+          skippedPaths: [],
+          verified: false,
+          attempts: attempt,
+        };
+      }
 
       if (attempt >= maxAttempts) {
         return {
@@ -121,10 +135,27 @@ async function attemptCommit(input: CommitInput, attempt: number): Promise<Attem
   }
   const baseTreeSha = await input.client.getCommitTreeSha(input.ref, headSha);
 
-  const changed = input.files.filter((file) => input.remoteFiles.get(file.path) !== file.blobSha);
-  const skippedPaths = input.files
-    .filter((file) => input.remoteFiles.get(file.path) === file.blobSha)
-    .map((file) => file.path);
+  const freshTree = attempt > 1 ? await input.client.getRemoteTree(input.ref, headSha) : null;
+  const changed: CommitFile[] = [];
+  const skippedPaths: string[] = [];
+  for (const file of input.files) {
+    const expectedRemote = input.remoteFiles.get(file.path) ?? null;
+    if (freshTree !== null) {
+      if (freshTree.truncated && !freshTree.files.has(file.path)) {
+        return { kind: 'concurrent', treeSha: baseTreeSha };
+      }
+      const freshRemote = freshTree.files.get(file.path) ?? null;
+      if (freshRemote !== expectedRemote && freshRemote !== file.blobSha) {
+        return { kind: 'concurrent', treeSha: baseTreeSha };
+      }
+      if (freshRemote === file.blobSha) {
+        skippedPaths.push(file.path);
+        continue;
+      }
+    }
+    if (expectedRemote !== file.blobSha) changed.push(file);
+    else skippedPaths.push(file.path);
+  }
 
   if (changed.length === 0) {
     return {

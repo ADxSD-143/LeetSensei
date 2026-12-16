@@ -284,3 +284,64 @@ describe('manifest round trip', () => {
     }
   });
 });
+
+describe('prepareSync with a truncated remote tree', () => {
+  const SOLUTION = 'Array/0217-contains-duplicate/solution.py';
+
+  it('verifies an omitted path directly and still flags the conflict', async () => {
+    const remote = await makeRemote({ [SOLUTION]: 'someone else wrote this\n' });
+    const outcome = await prepareSync({
+      ...baseInput(createEmptyManifest(NOW), remote),
+      remoteFiles: new Map(),
+      remoteTreeTruncated: true,
+      readRemoteFile: async (path) =>
+        remote.contents.has(path)
+          ? { content: remote.contents.get(path) ?? '', blobSha: remote.shas.get(path) ?? '' }
+          : null,
+    });
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.prepared.conflicts).toHaveLength(1);
+    expect(outcome.prepared.conflicts[0]?.path).toBe(SOLUTION);
+    expect(outcome.prepared.conflicts[0]?.state).toBe('unmanaged-existing');
+  });
+
+  it('treats a directly verified missing path as new', async () => {
+    const outcome = await prepareSync({
+      ...baseInput(createEmptyManifest(NOW), emptyRemote),
+      remoteFiles: new Map(),
+      remoteTreeTruncated: true,
+      readRemoteFile: async () => null,
+    });
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.prepared.conflicts).toEqual([]);
+  });
+
+  it('stops with a recoverable error when verification is impossible', async () => {
+    const outcome = await prepareSync({
+      ...baseInput(createEmptyManifest(NOW), emptyRemote),
+      remoteFiles: new Map(),
+      remoteTreeTruncated: true,
+    });
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok) return;
+    expect(outcome.error.code).toBe('remote_changed');
+    expect(outcome.error.retryable).toBe(true);
+  });
+
+  it('stops with a recoverable error when the verification request fails', async () => {
+    const outcome = await prepareSync({
+      ...baseInput(createEmptyManifest(NOW), emptyRemote),
+      remoteFiles: new Map(),
+      remoteTreeTruncated: true,
+      readRemoteFile: async () => {
+        throw new Error('network down');
+      },
+    });
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok) return;
+    expect(outcome.error.code).toBe('remote_changed');
+    expect(outcome.error.retryable).toBe(true);
+  });
+});

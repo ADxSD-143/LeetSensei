@@ -2,7 +2,7 @@ import type { Overview } from '../background/overview';
 import type { AccessCheck } from '../background/coordinator';
 import type { DeviceFlowStart, DevicePollOutcome } from '../github/auth';
 import type { RepoListItem } from '../github/types';
-import { ALLOW_PAT } from '../config';
+import { GITHUB_CLIENT_ID } from '../config';
 import type { SyncStatusReport } from '../shared/messages';
 import type { PendingJob } from '../storage/repository';
 import { intervalsToInput, readIntervalsFromInput } from '../storage/settings';
@@ -19,6 +19,8 @@ import {
   note,
   qs,
 } from '../ui/dom';
+
+declare const __LEETSENSEI_ALLOW_PAT_BUILD__: boolean;
 
 /**
  * Options page: account, destination repository, synchronization behaviour,
@@ -41,6 +43,7 @@ const header = qs<HTMLElement>('#header');
 const app = qs<HTMLElement>('#app');
 
 let device: DeviceFlowStart | null = null;
+let deviceScope: 'public_repo' | 'repo' = 'public_repo';
 let pollTimer: number | null = null;
 let pollError: string | null = null;
 let repoList: RepoListItem[] = [];
@@ -57,6 +60,12 @@ let selectedBranch = '';
 let accessCheck: AccessCheck | null = null;
 let accessError: string | null = null;
 
+/** Creation form state, kept outside the render cycle like the pickers above. */
+let creatingRepo = false;
+let createRepoError: string | null = null;
+let newRepoName = 'leetcode-solutions';
+let newRepoPrivate = false;
+
 function resetPicker(): void {
   repoList = [];
   branchList = [];
@@ -68,11 +77,15 @@ function resetPicker(): void {
   selectedBranch = '';
   accessCheck = null;
   accessError = null;
+  createRepoError = null;
 }
 
-const ACCOUNT_DESCRIPTION = ALLOW_PAT
-  ? 'LeetSensei uses GitHub OAuth device flow, which needs no client secret. This development build also accepts a personal access token.'
-  : 'LeetSensei uses GitHub OAuth device flow. No password, token, or client secret is stored in the extension.';
+const ACCOUNT_DESCRIPTION =
+  GITHUB_CLIENT_ID !== ''
+    ? (typeof __LEETSENSEI_ALLOW_PAT_BUILD__ === 'boolean' ? __LEETSENSEI_ALLOW_PAT_BUILD__ : true)
+      ? 'LeetSensei uses GitHub OAuth device flow, which needs no client secret. This development build also accepts a personal access token.'
+      : 'LeetSensei uses GitHub OAuth device flow. No password, token, or client secret is stored in the extension.'
+    : 'This source build uses a fine-grained GitHub token because the maintainer OAuth client ID is not configured.';
 
 function field(labelText: string, control: HTMLElement, hint?: string): HTMLLabelElement {
   const label = el('label', {
@@ -159,41 +172,44 @@ function accountSection(overview: Overview): HTMLElement {
     return section('GitHub account', ACCOUNT_DESCRIPTION, children);
   }
 
-  const scopeSelect = el('select', {
-    children: [
-      el('option', {
-        text: 'public_repo - public destination repository only',
-        attrs: { value: 'public_repo' },
-      }),
-      el('option', {
-        text: 'repo - also required for a private repository',
-        attrs: { value: 'repo' },
-      }),
-    ],
-  });
-  scopeSelect.value = overview.settings.authScope;
+  children.push(note('No account connected. Nothing is uploaded until you connect one.'));
 
-  children.push(
-    note('No account connected. Nothing is uploaded until you connect one.'),
-    el('div', {
-      className: 'ls-field-row',
+  if (GITHUB_CLIENT_ID !== '') {
+    const scopeSelect = el('select', {
       children: [
-        field(
-          'Permission scope',
-          scopeSelect,
-          'Choose repo only if your destination repository is private.',
-        ),
-      ],
-    }),
-    el('div', {
-      className: 'ls-actions',
-      children: [
-        button('Start GitHub sign-in', () => void startDevice(scopeSelect.value), {
-          variant: 'primary',
+        el('option', {
+          text: 'public_repo - public destination repository only',
+          attrs: { value: 'public_repo' },
+        }),
+        el('option', {
+          text: 'repo - also required for a private repository',
+          attrs: { value: 'repo' },
         }),
       ],
-    }),
-  );
+    });
+    scopeSelect.value = overview.settings.authScope;
+
+    children.push(
+      el('div', {
+        className: 'ls-field-row',
+        children: [
+          field(
+            'Permission scope',
+            scopeSelect,
+            'Choose repo only if your destination repository is private.',
+          ),
+        ],
+      }),
+      el('div', {
+        className: 'ls-actions',
+        children: [
+          button('Start GitHub sign-in', () => void startDevice(scopeSelect.value), {
+            variant: 'primary',
+          }),
+        ],
+      }),
+    );
+  }
 
   if (device !== null) {
     children.push(
@@ -222,14 +238,19 @@ function accountSection(overview: Overview): HTMLElement {
     );
   }
 
-  if (ALLOW_PAT) {
+  if (typeof __LEETSENSEI_ALLOW_PAT_BUILD__ === 'boolean' ? __LEETSENSEI_ALLOW_PAT_BUILD__ : true) {
     const tokenInput = el('input', {
       attrs: { type: 'password', placeholder: 'ghp_... or github_pat_...', autocomplete: 'off' },
     });
     children.push(
       el('details', {
         children: [
-          el('summary', { text: 'Development: use a personal access token instead' }),
+          el('summary', {
+            text:
+              GITHUB_CLIENT_ID === ''
+                ? 'Use a fine-grained personal access token'
+                : 'Development: use a personal access token instead',
+          }),
           el('div', {
             className: 'ls-stack',
             children: [
@@ -269,9 +290,12 @@ async function startDevice(scope: string = 'public_repo'): Promise<void> {
     stopPolling();
     pollError = null;
     resetPicker();
+    const requestedScope = scope === 'repo' ? 'repo' : 'public_repo';
+    deviceScope = requestedScope;
+    device = null;
     device = await send<DeviceFlowStart>({
       type: 'github/device-start',
-      payload: { scope: scope === 'repo' ? 'repo' : 'public_repo' },
+      payload: { scope: requestedScope },
     });
     await refresh();
     // Poll immediately: the only thing the user must do is approve on GitHub.
@@ -299,7 +323,7 @@ function beginPolling(): void {
     try {
       const outcome = await send<DevicePollOutcome>({
         type: 'github/device-poll',
-        payload: { deviceCode: device.deviceCode },
+        payload: { deviceCode: device.deviceCode, scope: deviceScope },
       });
       if (outcome.status === 'ok') {
         stopPolling();
@@ -311,6 +335,7 @@ function beginPolling(): void {
       if (outcome.status === 'error') {
         stopPolling();
         device = null;
+        deviceScope = 'public_repo';
         pollError = outcome.message;
         await refresh();
         return;
@@ -318,6 +343,8 @@ function beginPolling(): void {
       pollTimer = window.setTimeout(() => void tick(), intervalMs);
     } catch (error) {
       stopPolling();
+      device = null;
+      deviceScope = 'public_repo';
       pollError = errorMessage(error);
       await refresh();
     }
@@ -431,11 +458,12 @@ function repositorySection(overview: Overview): HTMLElement {
         ),
       ],
     }),
+    createRepoForm(overview),
   );
 
   return section(
     'Destination repository',
-    'Choose an existing repository and branch. Category folders are created at the repository root, next to a .leetcode-tracker state folder.',
+    'Choose an existing repository and branch, or create a new one. Category folders are created at the repository root, next to a .leetcode-tracker state folder.',
     children,
   );
 }
@@ -475,6 +503,7 @@ function setupCard(overview: Overview): HTMLElement {
 function cancelDevice(): void {
   stopPolling();
   device = null;
+  deviceScope = 'public_repo';
   void refresh();
 }
 
@@ -490,7 +519,53 @@ async function copyAndOpen(current: DeviceFlowStart): Promise<void> {
 function connectStep(): HTMLElement {
   const children: (Node | null)[] = [stepIndicator(1)];
 
-  if (device === null) {
+  if (
+    GITHUB_CLIENT_ID === '' &&
+    (typeof __LEETSENSEI_ALLOW_PAT_BUILD__ === 'boolean' ? __LEETSENSEI_ALLOW_PAT_BUILD__ : true)
+  ) {
+    const tokenInput = el('input', {
+      attrs: {
+        type: 'password',
+        placeholder: 'github_pat_…',
+        autocomplete: 'off',
+        'aria-label': 'Fine-grained GitHub personal access token',
+      },
+    });
+    children.push(
+      el('p', {
+        className: 'ls-small ls-muted',
+        text: 'This source build does not include the maintainer’s GitHub sign-in setup yet. Create a fine-grained token for your solutions repository with Contents: read and write, then paste it here. Your token stays in this browser profile.',
+      }),
+      el('p', {
+        className: 'ls-small',
+        children: [
+          externalLink(
+            'Create a fine-grained token on GitHub',
+            'https://github.com/settings/personal-access-tokens/new',
+          ),
+        ],
+      }),
+      field('GitHub token', tokenInput),
+      el('div', {
+        className: 'ls-actions',
+        children: [
+          button(
+            'Connect GitHub',
+            () =>
+              void run(async () => {
+                await send({ type: 'github/pat-save', payload: { token: tokenInput.value } });
+                tokenInput.value = '';
+              }),
+            { variant: 'primary' },
+          ),
+        ],
+      }),
+      note(
+        'Create your destination repository on GitHub first. Limit the token to that repository and grant Contents: read and write.',
+        'warn',
+      ),
+    );
+  } else if (device === null) {
     children.push(
       el('p', {
         className: 'ls-small ls-muted',
@@ -581,7 +656,7 @@ function repositoryStep(overview: Overview): HTMLElement {
     children.push(
       note(
         reposError ??
-          'No repositories with write access were found. Create one on GitHub, or type it in below.',
+          'No repositories with write access were found. Create one below, or type an existing one in.',
         'warn',
       ),
     );
@@ -635,8 +710,8 @@ function repositoryStep(overview: Overview): HTMLElement {
 
   children.push(el('div', { className: 'ls-actions', children: [finish] }));
 
-  if (accessError !== null) children.push(note(accessError, 'err'), privateRepoTip());
-  children.push(manualEntryDetails());
+  if (accessError !== null) children.push(note(accessError, 'err'));
+  children.push(privateRepoTip(), createRepoForm(overview), manualEntryDetails());
 
   return section(
     'Choose where solutions go',
@@ -685,7 +760,111 @@ function manualEntryDetails(): HTMLElement {
   });
 }
 
+/**
+ * Inline "create a repository" form.
+ *
+ * Without this, a first-time setup is a dead end: the user must already own a
+ * repository, and a brand-new GitHub account has none. The created repository is
+ * adopted as the destination immediately, so the user does not have to pick it
+ * again from the list.
+ */
+function createRepoForm(overview: Overview): HTMLElement {
+  if (overview.authMethod === 'pat') {
+    return note(
+      'With a fine-grained token, create your destination repository on GitHub first, then return and load it here.',
+      'info',
+    );
+  }
+
+  const nameInput = textInput(newRepoName, 'leetcode-solutions');
+  nameInput.addEventListener('input', () => {
+    newRepoName = nameInput.value;
+  });
+
+  const privateToggle = el('input', { attrs: { type: 'checkbox' } });
+  privateToggle.checked = newRepoPrivate;
+  privateToggle.disabled = overview.settings.authScope !== 'repo';
+  privateToggle.addEventListener('change', () => {
+    newRepoPrivate = privateToggle.checked;
+  });
+
+  const submit = button(
+    creatingRepo ? 'Creating…' : 'Create repository',
+    () => void createRepository(),
+    { small: true, variant: 'primary' },
+  );
+  submit.disabled = creatingRepo;
+
+  const children: (Node | null)[] = [
+    field(
+      'New repository name',
+      nameInput,
+      'Created on the connected account, with a README commit so the branch already exists.',
+    ),
+    el('label', {
+      className: 'ls-check',
+      children: [
+        privateToggle,
+        el('span', {
+          text:
+            overview.settings.authScope === 'repo'
+              ? 'Private repository'
+              : 'Private repository (authorize private repository access first)',
+        }),
+      ],
+    }),
+    el('div', { className: 'ls-actions', children: [submit] }),
+  ];
+
+  if (createRepoError !== null) children.push(note(createRepoError, 'err'));
+
+  return el('details', {
+    children: [
+      el('summary', { text: 'Create a new repository instead' }),
+      el('div', { className: 'ls-stack', children }),
+    ],
+  });
+}
+
+async function createRepository(): Promise<void> {
+  createRepoError = null;
+  creatingRepo = true;
+  await refresh();
+  try {
+    const created = await send<{ owner: string; name: string; defaultBranch: string }>({
+      type: 'github/create-repo',
+      payload: { name: newRepoName, isPrivate: newRepoPrivate },
+    });
+    // The coordinator already saved the destination; mirror it into the picker so
+    // the rest of the page is consistent without another round trip.
+    selectedRepo = `${created.owner}/${created.name}`;
+    selectedBranch = created.defaultBranch;
+    branchList = [created.defaultBranch];
+    branchesRequestedFor = selectedRepo;
+    reposRequestedFor = null;
+    creatingRepo = false;
+    await refresh();
+    repoList = await send<RepoListItem[]>({ type: 'github/list-repos' });
+  } catch (error) {
+    createRepoError = errorMessage(error);
+    creatingRepo = false;
+  }
+  await refresh();
+}
+
 function privateRepoTip(): HTMLElement {
+  if (GITHUB_CLIENT_ID === '') {
+    return el('div', {
+      className: 'ls-stack',
+      children: [
+        el('p', {
+          className: 'ls-small ls-muted',
+          text: 'For a private repository, create a fine-grained token that includes that repository and grants Contents: Read and write, then reconnect with the token.',
+        }),
+      ],
+    });
+  }
+
   return el('div', {
     className: 'ls-stack',
     children: [

@@ -2,6 +2,8 @@ import { LeetSenseiError } from '../src/shared/errors';
 import { gitBlobSha1 } from '../src/shared/hash';
 import type {
   CommitResultSummary,
+  CreateRepoInput,
+  CreateRepoResult,
   GithubClient,
   RemoteFile,
   RemoteTree,
@@ -53,6 +55,13 @@ export class FakeGithubClient implements GithubClient {
   networkFailures = 0;
   /** Makes the repository invisible, as it is to a public_repo token on a private repo. */
   repoNotFound = false;
+  /** Simulates GitHub truncating a large recursive tree. */
+  truncatedTree = false;
+  /** Paths omitted from the truncated tree even though they still exist remotely. */
+  treeOmitPaths = new Set<string>();
+
+  /** Every repository `createRepo` was asked to create, in order. */
+  readonly createdRepos: CreateRepoInput[] = [];
 
   private treeCounter = 0;
   private commitCounter = 0;
@@ -152,6 +161,18 @@ export class FakeGithubClient implements GithubClient {
     ];
   }
 
+  async createRepo(input: CreateRepoInput): Promise<CreateRepoResult> {
+    this.guard('createRepo');
+    this.createdRepos.push(input);
+    return {
+      owner: this.ref.owner,
+      name: input.name,
+      fullName: `${this.ref.owner}/${input.name}`,
+      defaultBranch: 'main',
+      isPrivate: input.isPrivate,
+    };
+  }
+
   async listBranches(): Promise<string[]> {
     this.guard('listBranches');
     return [...this.branches].sort();
@@ -172,11 +193,15 @@ export class FakeGithubClient implements GithubClient {
   async getRemoteTree(_ref: RepoRef, commitSha: string): Promise<RemoteTree> {
     this.guard('getRemoteTree');
     const commit = this.requireCommit(commitSha);
+    const files = new Map(this.trees.get(commit.treeSha) ?? new Map());
+    if (this.truncatedTree) {
+      for (const path of this.treeOmitPaths) files.delete(path);
+    }
     return {
       headSha: commitSha,
       treeSha: commit.treeSha,
-      files: new Map(this.trees.get(commit.treeSha) ?? new Map()),
-      truncated: false,
+      files,
+      truncated: this.truncatedTree,
     };
   }
 

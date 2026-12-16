@@ -1,11 +1,16 @@
 import { coerceRawSubmission } from '../adapters/leetcode/parse';
-import { GITHUB_CLIENT_ID, ALLOW_PAT } from '../config';
+import { GITHUB_CLIENT_ID } from '../config';
 import { fetchViewer, pollDeviceOnce, startDeviceFlow } from '../github/auth';
 import { RestGithubClient } from '../github/client';
 import { ext, isFirefox } from '../shared/browser-api';
 import { LeetSenseiError, toLeetSenseiError } from '../shared/errors';
 import { createLogger, getRecentLogs } from '../shared/logger';
-import { isUiMessage, type MessageResponse, type UiMessage } from '../shared/messages';
+import {
+  MESSAGE_TYPES,
+  isUiMessage,
+  type MessageResponse,
+  type UiMessage,
+} from '../shared/messages';
 import { createBrowserStorageArea, type StorageArea } from '../storage/area';
 import { STORAGE_KEYS, StateRepository } from '../storage/repository';
 import {
@@ -16,6 +21,8 @@ import {
   sanitizeRepoPart,
 } from '../storage/settings';
 import { SyncCoordinator } from './coordinator';
+
+declare const __LEETSENSEI_ALLOW_PAT_BUILD__: boolean;
 
 /**
  * Background service worker / event page.
@@ -78,7 +85,7 @@ async function saveToken(token: string, method: 'device' | 'pat'): Promise<unkno
   return { login: viewer.login, scopes: viewer.scopes, method };
 }
 
-function sanitizeScope(scope: string): string {
+function sanitizeScope(scope: string): 'public_repo' | 'repo' {
   return scope === 'repo' ? 'repo' : 'public_repo';
 }
 
@@ -144,11 +151,14 @@ async function handle(message: UiMessage): Promise<unknown> {
       return coordinator.setNextReview(message.payload.problemId, message.payload.nextReviewAt);
     case 'revision/backup':
       return coordinator.backupRevisions();
+    case 'ranking/acknowledge':
+      return coordinator.acknowledgeRank();
     case 'data/overview':
       return {
         overview: await coordinator.getOverview(),
         pending: await coordinator.getPendingJob(),
         revisions: (await repository.loadRevisions()).value,
+        ledger: await coordinator.getSolveLedger(),
       };
     case 'data/diagnostics':
       return {
@@ -169,10 +179,17 @@ async function handle(message: UiMessage): Promise<unknown> {
       });
       if (outcome.status !== 'ok') return outcome;
       const saved = await saveToken(outcome.token, 'device');
+      const requestedScope = sanitizeScope(message.payload.scope ?? 'public_repo');
+      const current = await repository.loadSettings();
+      await repository.saveSettings({ ...current, authScope: requestedScope });
       return { status: 'ok' as const, ...(saved as Record<string, unknown>) };
     }
     case 'github/pat-save': {
-      if (!ALLOW_PAT) {
+      if (
+        !(typeof __LEETSENSEI_ALLOW_PAT_BUILD__ === 'boolean'
+          ? __LEETSENSEI_ALLOW_PAT_BUILD__
+          : true)
+      ) {
         throw new LeetSenseiError(
           'validation_failed',
           'This build connects through GitHub sign-in only. Use Connect GitHub.',
@@ -197,6 +214,8 @@ async function handle(message: UiMessage): Promise<unknown> {
       return coordinator.listRepos();
     case 'github/list-branches':
       return coordinator.listBranches(message.payload.owner, message.payload.repo);
+    case 'github/create-repo':
+      return coordinator.createRepo(message.payload.name, message.payload.isPrivate);
     case 'github/check-access':
       return coordinator.checkAccess(
         message.payload.owner,
@@ -247,30 +266,10 @@ ext.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
   return true;
 });
 
-const HANDLEABLE = new Set<string>([
-  'submission/accepted',
-  'sync/status-request',
-  'sync/conflict-decision',
-  'sync/retry',
-  'revision/review',
-  'revision/set-next',
-  'revision/backup',
-  'data/overview',
-  'data/diagnostics',
-  'github/device-start',
-  'github/device-poll',
-  'github/pat-save',
-  'github/verify',
-  'github/list-repos',
-  'github/list-branches',
-  'github/check-access',
-  'settings/load',
-  'settings/save',
-  'data/restore',
-  'data/disconnect',
-  'data/clear',
-  'data/export',
-]);
+// Derived from the protocol's own list so a newly added message type can never
+// be declared and handled yet silently dropped here. Every type is dispatchable;
+// `handle` is exhaustive and throws for anything it does not know.
+const HANDLEABLE = new Set<string>(MESSAGE_TYPES);
 
 function isHandleable(message: UiMessage): boolean {
   return HANDLEABLE.has(message.type);

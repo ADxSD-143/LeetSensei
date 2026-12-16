@@ -6,7 +6,8 @@ import {
   type ScheduleSummary,
 } from '../core/schedule';
 import type { RevisionStore } from '../core/revisions';
-import { computeProgress, type ProgressSummary } from '../core/progress';
+import type { SolveLedger } from '../core/ranking';
+import { computeRanking, RANKS, type RankingSummary } from '../core/ranking';
 import type { SyncStatusReport } from '../shared/messages';
 import type { AuthState, PendingJob, SyncState } from '../storage/repository';
 import type { Settings } from '../storage/settings';
@@ -20,6 +21,7 @@ export interface ProblemSummary {
   title: string;
   url: string;
   difficulty: string;
+  acceptanceRate: number | null;
   officialTags: string[];
   categories: string[];
   languages: string[];
@@ -69,8 +71,13 @@ export interface Overview {
   version: string;
   /** The single next step in first-time setup. */
   setup: SetupState;
-  /** XP, rank and streak, always derived from recorded review history. */
-  progress: ProgressSummary;
+  /** XP, rank, solves and streak, always derived from the solve ledger. */
+  progress: RankingSummary;
+  /**
+   * Set only while the derived rank is ahead of the last one acknowledged, so a
+   * rank-up banner reflects a real transition and cannot replay on refresh.
+   */
+  rankUp: { from: string; to: string } | null;
 }
 
 function lastRatingOf(store: RevisionStore, problemId: string): string | null {
@@ -93,6 +100,7 @@ export function toProblemSummaries(
         title: problem.title,
         url: problem.url,
         difficulty: problem.difficulty,
+        acceptanceRate: problem.acceptanceRate ?? null,
         officialTags: problem.officialTags,
         categories: [...new Set(problem.categories)],
         languages: problem.languages,
@@ -124,6 +132,7 @@ export function toRevisionRows(
         title: summary?.title ?? record.title,
         url: summary?.url ?? '',
         difficulty: summary?.difficulty ?? 'Unknown',
+        acceptanceRate: summary?.acceptanceRate ?? null,
         officialTags: summary?.officialTags ?? [],
         categories: summary?.categories ?? [],
         languages: summary?.languages ?? [],
@@ -159,14 +168,17 @@ export function buildOverview(input: {
   settings: Settings;
   manifest: Manifest;
   revisions: RevisionStore;
+  ledger: SolveLedger;
   syncState: SyncState;
   auth: AuthState;
   pending: PendingJob | null;
   now: Date;
   version: string;
 }): Overview {
-  const { settings, manifest, revisions, syncState, auth, pending, now } = input;
+  const { settings, manifest, revisions, ledger, syncState, auth, pending, now } = input;
   const connected = auth.token !== null;
+  const progress = computeRanking(ledger, now);
+  const previousRank = RANKS[ledger.acknowledgedRank]?.name ?? RANKS[0]?.name ?? 'Ronin';
   return {
     connected,
     login: auth.login,
@@ -185,6 +197,10 @@ export function buildOverview(input: {
     queuedSubmissions: syncState.queued?.length ?? 0,
     version: input.version,
     setup: deriveSetupState(connected, settings),
-    progress: computeProgress(revisions, now),
+    progress,
+    rankUp:
+      progress.rankIndex > ledger.acknowledgedRank
+        ? { from: previousRank, to: progress.rank }
+        : null,
   };
 }

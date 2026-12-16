@@ -1,51 +1,41 @@
-/* LeetSensei — Shadow Ronin design system.
-   Dark is the primary experience; light is a rice-paper counterpart with the
-   same structure. No frameworks, no web fonts, no external requests. */
+/* LeetSensei — Kurogane Crimson design system.
+   Black-iron armour, dark lacquer and deep crimson. Dark is the primary
+   experience. No frameworks, no web fonts, no external requests. */
 
 :root {
   color-scheme: dark;
 
-  /* Midnight dojo (default) */
+  /* Kurogane Crimson */
   --ls-bg: #0b0c10;
-  --ls-bg-grain: rgba(233, 226, 210, 0.022);
-  --ls-surface: #14161c;
-  --ls-surface-alt: #1c2028;
-  --ls-border: #2a2f3a;
-  --ls-border-strong: #3a4150;
-  --ls-text: #e9e2d2;
-  --ls-muted: #a5a5a2;
-  --ls-accent: #e63946;
+  --ls-bg-grain: rgba(240, 228, 223, 0.02);
+  --ls-surface: #302126;
+  --ls-surface-alt: #38272d;
+  --ls-border: #654047;
+  --ls-border-strong: #7d525a;
+  --ls-text: #f0e4df;
+  --ls-muted: #c9aaa8;
+  --ls-accent: #c83b49;
   --ls-accent-text: #ffffff;
-  /* Filled controls carry white text, so they need a deeper red than the accent
-     used for borders, seals and links, which sits directly on the surface. */
-  --ls-accent-strong: #c62c39;
+  /* Deep crimson is 3.1:1 on the card, so it is for edges, indicators and fills.
+     Small crimson *text* uses the bright accent, which reaches 5.6:1. */
+  --ls-accent-strong: #c83b49;
+  --ls-accent-bright: #f07878;
   --ls-gold: #b89a62;
-  --ls-ok: #4fbf8f;
-  --ls-ok-bg: rgba(79, 191, 143, 0.12);
-  --ls-warn: #d9a441;
-  --ls-warn-bg: rgba(217, 164, 65, 0.12);
-  --ls-err: #ef5b6b;
-  --ls-err-bg: rgba(239, 91, 107, 0.13);
-  --ls-info-bg: rgba(233, 226, 210, 0.06);
-
-  /* Parchment: muted bone paper, not cream. Ink lines do the bordering; gold is
-     only ever a small accent. */
-  --ls-paper: #e4e0d6;
-  --ls-paper-alt: #d8d3c6;
-  --ls-paper-edge: #b9b3a4;
-  --ls-ink: #17181a;
-  --ls-ink-muted: #55534b;
-  --ls-ink-ok: #1d6b4c;
-  --ls-ink-warn: #6f5a1f;
-  --ls-ink-err: #9b1c28;
-  --ls-ink-accent: #a51c28;
-  --ls-ink-line: rgba(23, 24, 26, 0.26);
+  --ls-ok: #7fbe9c;
+  --ls-ok-bg: rgba(127, 190, 156, 0.12);
+  --ls-warn: #b89a62;
+  --ls-warn-bg: rgba(184, 154, 98, 0.14);
+  --ls-err: #f07878;
+  --ls-err-bg: rgba(200, 59, 73, 0.18);
+  --ls-info-bg: rgba(240, 228, 223, 0.05);
+  --ls-input-bg: #211b20;
+  --ls-input-border: #49343b;
 
   --ls-radius-sm: 3px;
   --ls-radius: 6px;
   --ls-radius-lg: 8px;
   --ls-gap: 14px;
-  --ls-focus: 2px solid var(--ls-accent);
+  --ls-focus: 2px solid var(--ls-accent-bright);
 
   --ls-font-display: 'Yu Mincho', 'Hiragino Mincho ProN', 'Noto Serif JP', Georgia, serif;
   --ls-font-ui:
@@ -53,74 +43,79 @@
     Meiryo, sans-serif;
   --ls-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  --ls-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-  --ls-shadow-soft: 0 2px 10px rgba(0, 0, 0, 0.3);
-  --ls-glow: 0 0 18px rgba(230, 57, 70, 0.28);
+  /* Restrained depth: no neon glow, no oversized shadows. */
+  --ls-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  --ls-shadow-soft: 0 1px 3px rgba(0, 0, 0, 0.45);
+  --ls-glow: 0 1px 2px rgba(0, 0, 0, 0.45);
   --ls-rule: linear-gradient(90deg, transparent, var(--ls-border-strong), transparent);
+
+  /* A deeper drop shadow for the tilted cards' 3D lift. */
+  --ls-depth-shadow: 0 12px 26px rgba(0, 0, 0, 0.55);
 }
 
 /* Rice paper */
 [data-theme='light'] {
   color-scheme: light;
-  --ls-bg: #efe8d8;
-  --ls-bg-grain: rgba(26, 28, 32, 0.025);
-  --ls-surface: #fbf7ee;
-  --ls-surface-alt: #f2ead9;
-  --ls-border: #cdbfa4;
-  --ls-border-strong: #b3a184;
-  --ls-text: #1a1c20;
-  --ls-muted: #5c5a53;
-  --ls-accent: #b32330;
+  /* Kurogane Crimson, daylight: the same crimson family on a neutral bone-grey
+     page. No cream, no parchment. */
+  --ls-bg: #e9e6e4;
+  --ls-bg-grain: rgba(34, 26, 28, 0.022);
+  --ls-surface: #f7f4f3;
+  --ls-surface-alt: #efe9e9;
+  --ls-border: #d3c6c7;
+  --ls-border-strong: #b9a6a8;
+  --ls-text: #241b1d;
+  --ls-muted: #5f5356;
+  --ls-accent: #a5232f;
   --ls-accent-text: #ffffff;
-  --ls-accent-strong: #9d1c28;
-  --ls-gold: #8a6f3f;
-  --ls-ok: #1d6b4c;
-  --ls-ok-bg: rgba(29, 107, 76, 0.1);
-  --ls-warn: #8a5a00;
-  --ls-warn-bg: rgba(138, 90, 0, 0.1);
-  --ls-err: #9b1c28;
-  --ls-err-bg: rgba(155, 28, 40, 0.09);
-  --ls-info-bg: rgba(26, 28, 32, 0.05);
-  --ls-paper: #f6f3ea;
-  --ls-paper-alt: #ece7da;
-  --ls-paper-edge: #c9c2b1;
-  --ls-ink: #1a1c20;
-  --ls-ink-muted: #5c5a53;
-  --ls-ink-ok: #1d6b4c;
-  --ls-ink-warn: #6f5a1f;
-  --ls-ink-err: #9b1c28;
-  --ls-ink-accent: #9d1c28;
-  --ls-ink-line: rgba(26, 28, 32, 0.24);
-  --ls-shadow: 0 10px 26px rgba(70, 58, 38, 0.16);
-  --ls-shadow-soft: 0 2px 8px rgba(70, 58, 38, 0.12);
-  --ls-glow: 0 0 14px rgba(179, 35, 48, 0.2);
+  --ls-accent-strong: #a5232f;
+  /* In this theme "bright" is the crimson dark enough to read as small text. */
+  --ls-accent-bright: #a5232f;
+  --ls-gold: #6b5629;
+  --ls-ok: #1f6b4d;
+  --ls-ok-bg: rgba(31, 107, 77, 0.1);
+  --ls-warn: #6b5629;
+  --ls-warn-bg: rgba(107, 86, 41, 0.12);
+  --ls-err: #a5232f;
+  --ls-err-bg: rgba(165, 35, 47, 0.1);
+  --ls-info-bg: rgba(36, 27, 29, 0.05);
+  --ls-input-bg: #ffffff;
+  --ls-input-border: #cbbfc0;
+  --ls-shadow: 0 6px 16px rgba(60, 40, 44, 0.14);
+  --ls-shadow-soft: 0 1px 3px rgba(60, 40, 44, 0.12);
+  --ls-glow: 0 1px 2px rgba(60, 40, 44, 0.12);
+  --ls-depth-shadow: 0 12px 22px rgba(60, 40, 44, 0.18);
 }
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme='dark']) {
     color-scheme: light;
-    --ls-bg: #efe8d8;
-    --ls-bg-grain: rgba(26, 28, 32, 0.025);
-    --ls-surface: #fbf7ee;
-    --ls-surface-alt: #f2ead9;
-    --ls-border: #cdbfa4;
-    --ls-border-strong: #b3a184;
-    --ls-text: #1a1c20;
-    --ls-muted: #5c5a53;
-    --ls-accent: #b32330;
+    --ls-bg: #e9e6e4;
+    --ls-bg-grain: rgba(34, 26, 28, 0.022);
+    --ls-surface: #f7f4f3;
+    --ls-surface-alt: #efe9e9;
+    --ls-border: #d3c6c7;
+    --ls-border-strong: #b9a6a8;
+    --ls-text: #241b1d;
+    --ls-muted: #5f5356;
+    --ls-accent: #a5232f;
     --ls-accent-text: #ffffff;
-    --ls-accent-strong: #9d1c28;
-    --ls-gold: #8a6f3f;
-    --ls-ok: #1d6b4c;
-    --ls-ok-bg: rgba(29, 107, 76, 0.1);
-    --ls-warn: #8a5a00;
-    --ls-warn-bg: rgba(138, 90, 0, 0.1);
-    --ls-err: #9b1c28;
-    --ls-err-bg: rgba(155, 28, 40, 0.09);
-    --ls-info-bg: rgba(26, 28, 32, 0.05);
-    --ls-shadow: 0 10px 26px rgba(70, 58, 38, 0.16);
-    --ls-shadow-soft: 0 2px 8px rgba(70, 58, 38, 0.12);
-    --ls-glow: 0 0 14px rgba(179, 35, 48, 0.2);
+    --ls-accent-strong: #a5232f;
+    --ls-accent-bright: #a5232f;
+    --ls-gold: #6b5629;
+    --ls-ok: #1f6b4d;
+    --ls-ok-bg: rgba(31, 107, 77, 0.1);
+    --ls-warn: #6b5629;
+    --ls-warn-bg: rgba(107, 86, 41, 0.12);
+    --ls-err: #a5232f;
+    --ls-err-bg: rgba(165, 35, 47, 0.1);
+    --ls-info-bg: rgba(36, 27, 29, 0.05);
+    --ls-input-bg: #ffffff;
+    --ls-input-border: #cbbfc0;
+    --ls-shadow: 0 6px 16px rgba(60, 40, 44, 0.14);
+    --ls-shadow-soft: 0 1px 3px rgba(60, 40, 44, 0.12);
+    --ls-glow: 0 1px 2px rgba(60, 40, 44, 0.12);
+    --ls-depth-shadow: 0 12px 22px rgba(60, 40, 44, 0.18);
   }
 }
 
@@ -177,7 +172,8 @@ h3 {
 }
 
 a {
-  color: var(--ls-accent);
+  /* Links are text, so they use the crimson that reaches AA on the card. */
+  color: var(--ls-accent-bright);
   text-decoration: none;
   font-weight: 600;
 }
@@ -293,75 +289,8 @@ a:hover {
   padding: 10px 14px;
 }
 
-/* Parchment surfaces. The token remap makes every nested component (badges,
-   seals, buttons, inputs) ink-on-paper without extra markup; `ls-paper` also
-   paints the surface, while `ls-paper-tokens` only remaps, for containers whose
-   children carry the paper themselves (lists, journals). */
-.ls-paper,
-.ls-paper-tokens {
-  --ls-text: var(--ls-ink);
-  --ls-muted: var(--ls-ink-muted);
-  --ls-accent: var(--ls-ink-accent);
-  --ls-accent-strong: var(--ls-ink-accent);
-  --ls-ok: var(--ls-ink-ok);
-  --ls-warn: var(--ls-ink-warn);
-  --ls-err: var(--ls-ink-err);
-  --ls-border: var(--ls-ink-line);
-  --ls-border-strong: color-mix(in srgb, var(--ls-ink) 42%, transparent);
-  --ls-surface: var(--ls-paper);
-  --ls-surface-alt: var(--ls-paper-alt);
-  --ls-info-bg: color-mix(in srgb, var(--ls-ink) 7%, transparent);
-  --ls-ok-bg: color-mix(in srgb, var(--ls-ink-ok) 12%, transparent);
-  --ls-warn-bg: color-mix(in srgb, var(--ls-ink-warn) 13%, transparent);
-  --ls-err-bg: color-mix(in srgb, var(--ls-ink-err) 10%, transparent);
-  --ls-glow: 0 0 10px rgba(165, 28, 40, 0.18);
-  --ls-shadow: 0 1px 2px rgba(40, 32, 18, 0.16), 0 8px 20px rgba(40, 32, 18, 0.08);
-}
-
-.ls-paper {
-  background-color: var(--ls-paper);
-  background-image: url('art/paper-grain.svg');
-  background-size: 120px 120px;
-  color: var(--ls-text);
-  border: 1px solid var(--ls-border);
-}
-
-/* On paper, chips are stamped in ink rather than filled: an outline, a hairline
-   inner rule, and no colour wash. This is what keeps the cards from reading as
-   coloured boxes. */
-.ls-paper .ls-badge,
-.ls-paper-tokens .ls-badge {
-  background: transparent;
-  border: 1px solid color-mix(in srgb, currentColor 44%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 13%, transparent);
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-}
-
-.ls-paper .ls-btn:not(.ls-btn--primary),
-.ls-paper-tokens .ls-btn:not(.ls-btn--primary) {
-  background: transparent;
-  border-color: color-mix(in srgb, var(--ls-ink) 30%, transparent);
-}
-
-.ls-paper .ls-btn-easy,
-.ls-paper-tokens .ls-btn-easy {
-  background: transparent;
-  border-color: color-mix(in srgb, var(--ls-ok) 55%, transparent);
-}
-
-.ls-paper .ls-btn-hard,
-.ls-paper-tokens .ls-btn-hard {
-  background: transparent;
-  border-color: color-mix(in srgb, var(--ls-warn) 60%, transparent);
-}
-
-.ls-paper .ls-btn-again,
-.ls-paper-tokens .ls-btn-again {
-  background: transparent;
-  border-color: color-mix(in srgb, var(--ls-err) 55%, transparent);
-}
+/* The Kurogane system has no second surface family: the card colours are the
+   global tokens, so nested chips and controls inherit them with no remap. */
 
 .ls-row {
   display: flex;
@@ -527,8 +456,8 @@ select,
 textarea {
   font: inherit;
   color: var(--ls-text);
-  background: var(--ls-surface-alt);
-  border: 1px solid var(--ls-border-strong);
+  background: var(--ls-input-bg);
+  border: 1px solid var(--ls-input-border);
   border-radius: var(--ls-radius-sm);
   padding: 7px 10px;
   width: 100%;
@@ -546,7 +475,7 @@ input[type='number']:focus,
 select:focus,
 textarea:focus {
   border-color: var(--ls-accent);
-  outline: 1px solid var(--ls-accent);
+  outline: 1px solid var(--ls-accent-bright);
   outline-offset: 1px;
 }
 
@@ -731,7 +660,7 @@ table.ls-table tbody tr:hover td {
 .ls-tab-kanji {
   font-family: var(--ls-font-display);
   font-size: 12px;
-  color: var(--ls-accent);
+  color: var(--ls-accent-bright);
   opacity: 0.9;
 }
 

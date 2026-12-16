@@ -6,6 +6,15 @@ not been published to any browser store.
 Everything below was run while building this repository, on Windows with Node 24. Commands
 are the same on macOS and Linux.
 
+## Fast path: install a CI build
+
+To avoid installing Node.js, open the repository's **Actions** tab, open a recent successful
+**Verify** run, and download its `leetsensei-chrome-<version>` or
+`leetsensei-firefox-<version>` artifact. Extract it and load the `chrome/` folder as
+an unpacked extension in Chrome/Brave, or load `firefox/manifest.json` as a temporary add-on
+in Firefox. CI build artifacts are retained for 90 days. If no successful run or artifact is
+available, build it locally below.
+
 ## 1. Build
 
 ```bash
@@ -19,8 +28,8 @@ npm run verify              # optional: format + lint + typecheck + tests + buil
 Expected output:
 
 ```text
-[chrome] built 14 top-level entries -> dist\chrome
-[firefox] built 14 top-level entries -> dist\firefox
+[chrome] built 15 top-level entries -> dist\chrome
+[firefox] built 15 top-level entries -> dist\firefox
 
 Done. Load the unpacked extension from dist/<browser>/.
 ```
@@ -56,18 +65,30 @@ npx web-ext run --source-dir dist/firefox
 
 ## 4. First-time setup (three steps)
 
-Open the extension and click the LeetSensei icon, then **Options**. Setup is a guided flow with
-no tokens to create, no scope names to understand, and no manual polling.
+Open the extension and click the LeetSensei icon, then **Options**. Setup is a guided flow.
+
+The repository does not include the maintainer's public GitHub OAuth client ID. Until the
+maintainer configures one for a build, a source build uses a fine-grained personal access token
+for GitHub. This is why the first screen explains token setup. A build with the OAuth client ID
+uses GitHub's device flow instead.
 
 ### Step 1 — Connect GitHub
 
-1. Click **Connect GitHub**. A one-time code appears and a GitHub tab opens.
-2. Click **Copy code & open GitHub** and approve the request on GitHub.
-3. Return to the options page. It detects the approval by itself and moves to step 2.
+For a build configured with the OAuth client ID:
 
-LeetSensei uses GitHub's **OAuth device flow**, so there is no password to type here and no
-client secret anywhere in the extension. The permission requested first is `public_repo`:
-read/write on **public** repositories.
+1. Click **Connect GitHub**. A one-time code appears.
+2. Click **Copy code & open GitHub** and approve the request on GitHub.
+3. LeetSensei detects approval and moves to step 2.
+
+LeetSensei uses GitHub's **OAuth device flow** in configured builds, so no password or client
+secret is entered into the extension. The permission requested first is `public_repo`: read/write
+on public repositories.
+
+For the current source build, create a [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new)
+limited to your existing destination repository. Grant **Contents: Read and write**, paste it
+into the first setup screen, then continue. Create the repository on GitHub first; a fine-grained
+token scoped to an existing repository cannot create a new one for you. The token is stored in
+this browser profile and sent only to `api.github.com`.
 
 ### Step 2 — Choose where solutions go
 
@@ -80,9 +101,9 @@ read/write on **public** repositories.
 Use an existing repository. LeetSensei creates category folders and a `.leetcode-tracker/`
 state folder at its root, and only ever appends commits.
 
-**Private destination repository?** The default permission cannot see private repositories.
-Click **Allow private repositories** and approve once more; LeetSensei re-authorizes with the
-`repo` scope and then lists them. Nothing wider is ever requested automatically.
+**Private destination repository?** With OAuth, click **Allow private repositories** and approve
+the `repo` scope; LeetSensei then lists private repositories. With a fine-grained token, include
+only the private destination repository and grant **Contents: Read and write**.
 
 **Repository not in the list?** Expand _Enter a repository manually_ and type the owner,
 repository and branch — the same verification runs.
@@ -91,11 +112,9 @@ repository and branch — the same verification runs.
 
 The card turns green. From then on, solving a problem on LeetCode is all you do.
 
-> **Development builds only:** a locally built copy can alternatively use a fine-grained
-> personal access token (Options → Advanced settings → _Development: use a personal access
-> token instead_). Store builds do not offer this and reject the request, because normal
-> onboarding must not require a token. A release build (`npm run release`) refuses to run
-> without a client id and compiles the token path out entirely.
+> **OAuth builds:** set `LEETSENSEI_GITHUB_CLIENT_ID` when building to enable device flow. A
+> release build (`npm run release`) refuses to run without a client ID and compiles the
+> personal-token path out entirely.
 
 ## 5. First sync
 
@@ -113,8 +132,9 @@ npm run release
 ```
 
 `npm run release` runs the full verification, refuses to build without a valid client id,
-disables the personal-access-token path, builds Chrome only, and writes `dist/chrome.zip`.
-The complete procedure is in [RELEASE.md](RELEASE.md).
+disables the personal-access-token path, builds both Chrome and Firefox release bundles, writes
+`dist/chrome.zip` and `dist/firefox.zip`, and verifies both archives. The complete procedure is
+in [RELEASE.md](RELEASE.md).
 
 ## Updating
 

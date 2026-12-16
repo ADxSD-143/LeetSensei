@@ -12,6 +12,7 @@
 import { writeFileSync } from 'node:fs';
 import { validateManifest } from '../src/core/manifest.ts';
 import { validateRevisionStore } from '../src/core/revisions.ts';
+import { validateSolveLedger } from '../src/core/ranking.ts';
 import { normalizeSettings } from '../src/storage/settings.ts';
 
 const NOW = new Date();
@@ -204,6 +205,55 @@ const sync = {
   lastSubmission: null,
 };
 
+/**
+ * Solve ledger for the fictional account: five unique solves (four Easy, one
+ * Hard) = 90 XP -> Ashigaru. Three carry real submission timestamps so the
+ * current streak is 3; two are manifest-sourced (solved, date unknown), which is
+ * exactly what a migration produces and deliberately does not count for streaks.
+ */
+const solves = {
+  schemaVersion: 1,
+  generatedAt: GENERATED,
+  acknowledgedRank: 1,
+  solves: {
+    '0001': {
+      problemId: '0001',
+      slug: '0001-two-sum',
+      difficulty: 'Easy',
+      solvedAt: iso(-2, 20),
+      solvedAtSource: 'submission',
+    },
+    '0042': {
+      problemId: '0042',
+      slug: '0042-trapping-rain-water',
+      difficulty: 'Hard',
+      solvedAt: iso(-1, 21),
+      solvedAtSource: 'submission',
+    },
+    '0217': {
+      problemId: '0217',
+      slug: '0217-contains-duplicate',
+      difficulty: 'Easy',
+      solvedAt: iso(0, 19),
+      solvedAtSource: 'submission',
+    },
+    '0206': {
+      problemId: '0206',
+      slug: '0206-reverse-linked-list',
+      difficulty: 'Easy',
+      solvedAt: null,
+      solvedAtSource: 'manifest',
+    },
+    '0704': {
+      problemId: '0704',
+      slug: '0704-binary-search',
+      difficulty: 'Easy',
+      solvedAt: null,
+      solvedAtSource: 'manifest',
+    },
+  },
+};
+
 const manifestCheck = validateManifest(manifest);
 if (!manifestCheck.ok) {
   console.error('demo manifest is invalid:', manifestCheck.errors);
@@ -214,11 +264,17 @@ if (!revisionCheck.ok) {
   console.error('demo revisions are invalid:', revisionCheck.errors);
   process.exit(1);
 }
+const ledgerCheck = validateSolveLedger(solves);
+if (!ledgerCheck.ok) {
+  console.error('demo solve ledger is invalid:', ledgerCheck.errors);
+  process.exit(1);
+}
 
 const payload = {
   'leetsensei:settings': settings,
   'leetsensei:manifest': manifest,
   'leetsensei:revisions': revisions,
+  'leetsensei:solves': solves,
   'leetsensei:auth': auth,
   'leetsensei:sync': sync,
 };

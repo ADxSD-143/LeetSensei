@@ -63,9 +63,10 @@ SETUP
 You need a GitHub account and a repository you can push to. Public repositories work with the
 default permission; private repositories need one extra tap ("Allow private repositories").
 
-FREE AND OPEN SOURCE
-MIT licensed. No account, no subscription, no paid service. Source, documentation and issue
-tracker: https://github.com/ADxSD-143/LeetSensei
+PROPRIETARY AND SOURCE-AVAILABLE
+LeetSensei is proprietary software, source-available for inspection and personal,
+non-commercial use of an unmodified copy. No account, no subscription, no paid service.
+Source, documentation and issue tracker: https://github.com/ADxSD-143/LeetSensei
 ```
 
 ## Permission justifications

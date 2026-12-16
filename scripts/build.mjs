@@ -39,10 +39,8 @@ for (const browser of browsers) {
   }
 }
 
-if (release && (browsers.length !== 1 || browsers[0] !== 'chrome')) {
-  console.error('--release produces the Chrome Web Store package. Pass --browser=chrome.');
-  process.exit(2);
-}
+// Release builds may target either browser; Firefox uses the same public
+// client id and the same device flow.
 
 /**
  * Release builds must ship a public OAuth client id, otherwise every user gets
@@ -51,9 +49,7 @@ if (release && (browsers.length !== 1 || browsers[0] !== 'chrome')) {
  */
 function resolveClientId(raw, isRelease) {
   const trimmed = (raw ?? '').trim();
-  if (!isRelease) return trimmed;
-
-  if (trimmed === '') {
+  if (isRelease && trimmed === '') {
     console.error(
       [
         'Release build aborted: LEETSENSEI_GITHUB_CLIENT_ID is not set.',
@@ -64,9 +60,9 @@ function resolveClientId(raw, isRelease) {
     );
     process.exit(2);
   }
-  if (!/^[A-Za-z0-9._-]{10,64}$/.test(trimmed)) {
+  if (trimmed !== '' && !/^[A-Za-z0-9._-]{10,64}$/.test(trimmed)) {
     console.error(
-      `Release build aborted: LEETSENSEI_GITHUB_CLIENT_ID "${trimmed}" does not look like a GitHub client id.`,
+      `Build aborted: LEETSENSEI_GITHUB_CLIENT_ID "${trimmed}" does not look like a GitHub client id.`,
     );
     process.exit(2);
   }
@@ -119,8 +115,11 @@ function esbuildOptions(browser, outdir, minify) {
       __LEETSENSEI_VERSION__: JSON.stringify(pkg.version),
       __LEETSENSEI_GITHUB_CLIENT_ID__: JSON.stringify(githubClientId),
       __LEETSENSEI_BROWSER__: JSON.stringify(browser),
-      // Store builds only ever offer the device flow.
+      // Store builds only ever offer the device flow. The second define is
+      // used directly inside the UI entry points so esbuild can prove
+      // the PAT branch dead and remove it from release bundles.
       __LEETSENSEI_ALLOW_PAT__: JSON.stringify(!release),
+      __LEETSENSEI_ALLOW_PAT_BUILD__: JSON.stringify(!release),
     },
   };
 }

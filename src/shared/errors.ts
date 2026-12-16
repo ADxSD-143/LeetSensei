@@ -10,6 +10,7 @@ export type ErrorCode =
   | 'unsafe_path'
   | 'invalid_manifest'
   | 'invalid_revision_data'
+  | 'ranking_recovery_required'
   | 'invalid_settings'
   | 'auth_required'
   | 'auth_failed'
@@ -96,6 +97,8 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   unsafe_path: 'A generated repository path failed the safety check, so nothing was written.',
   invalid_manifest: 'The stored manifest is not valid and could not be read.',
   invalid_revision_data: 'The revision data is not valid and could not be read.',
+  ranking_recovery_required:
+    'Ranking data needs recovery before it can be changed. Your stored progress has been preserved.',
   invalid_settings: 'Some settings are invalid.',
   auth_required: 'Connect a GitHub account to continue.',
   auth_failed: 'GitHub authorization failed.',

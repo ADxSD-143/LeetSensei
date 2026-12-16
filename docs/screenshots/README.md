@@ -5,7 +5,7 @@
 | File                  | Size     | Shows                                                                                                                                  |
 | --------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `01-connect.png`      | 1280×800 | Step 1 of the guided setup: the three-step indicator and the single "Connect GitHub" action, with no token field and no scope question |
-| `02-dashboard.png`    | 1280×800 | The quest board: the cinematic hero, the rank/XP/streak panel, and five solved problems as cards with difficulty seals and topic tags  |
+| `02-dashboard.png`    | 1280×800 | The quest board: the 3D dojo hero, the rank/XP/streak panel, and five solved problems as cards with difficulty seals and topic tags    |
 | `03-review-queue.png` | 1280×800 | Objectives, grouped into Overdue / Due today / Upcoming, with the Again / Hard / Easy controls and a manual date field                 |
 
 Captured at exactly 1280×800 from the **built bundle** with the demo state seeded, in the dark
@@ -34,7 +34,7 @@ npm run demo-data > demo-state.json
 
 # 5. Clear the demo data when finished:
 #    chrome.storage.local.remove(['leetsensei:settings','leetsensei:manifest',
-#      'leetsensei:revisions','leetsensei:auth','leetsensei:sync'])
+#      'leetsensei:revisions','leetsensei:solves','leetsensei:auth','leetsensei:sync'])
 ```
 
 Capture `01-connect.png` against a **cleared** profile (no account, no repository) so it shows

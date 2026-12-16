@@ -130,6 +130,63 @@ describe('buildSyncPlan', () => {
     expect(result.nextManifest.problems['0217']).toBeDefined();
   });
 
+  it('records a valid acceptance rate and preserves it when a later submission lacks one', async () => {
+    const first = await makeSubmission({ acceptanceRate: 64.9 });
+    const firstPlan = await buildSyncPlan({
+      submission: first,
+      manifest: createEmptyManifest(NOW),
+      revisions: createEmptyRevisionStore(NOW),
+      existingContent: noRemote,
+      nowIso: NOW,
+    });
+    expect(firstPlan.nextManifest.problems['0217']?.acceptanceRate).toBe(64.9);
+
+    const backup = firstPlan.plan.trackerFiles.find((file) => file.path === MANIFEST_PATH);
+    const parsed = validateManifest(JSON.parse(backup?.content ?? 'null'));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.value.problems['0217']?.acceptanceRate).toBe(64.9);
+
+    const second = await makeSubmission({ submissionId: '222', acceptanceRate: null });
+    const secondPlan = await buildSyncPlan({
+      submission: second,
+      manifest: firstPlan.nextManifest,
+      revisions: firstPlan.nextRevisions,
+      existingContent: noRemote,
+      nowIso: NOW,
+    });
+    expect(secondPlan.nextManifest.problems['0217']?.acceptanceRate).toBe(64.9);
+
+    const third = await makeSubmission({ submissionId: '333', acceptanceRate: 51.2 });
+    const thirdPlan = await buildSyncPlan({
+      submission: third,
+      manifest: secondPlan.nextManifest,
+      revisions: secondPlan.nextRevisions,
+      existingContent: noRemote,
+      nowIso: NOW,
+    });
+    expect(thirdPlan.nextManifest.problems['0217']?.acceptanceRate).toBe(51.2);
+  });
+
+  it('does not let acceptance-rate metadata alter revision scheduling', async () => {
+    const withoutRate = await makeSubmission({ acceptanceRate: null });
+    const withRate = await makeSubmission({ acceptanceRate: 80 });
+    const planWithout = await buildSyncPlan({
+      submission: withoutRate,
+      manifest: createEmptyManifest(NOW),
+      revisions: createEmptyRevisionStore(NOW),
+      existingContent: noRemote,
+      nowIso: NOW,
+    });
+    const planWith = await buildSyncPlan({
+      submission: withRate,
+      manifest: createEmptyManifest(NOW),
+      revisions: createEmptyRevisionStore(NOW),
+      existingContent: noRemote,
+      nowIso: NOW,
+    });
+    expect(planWith.nextRevisions).toEqual(planWithout.nextRevisions);
+  });
+
   it('schedules a first revision', async () => {
     const submission = await makeSubmission();
     const result = await buildSyncPlan({

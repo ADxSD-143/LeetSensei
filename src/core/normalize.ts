@@ -2,6 +2,7 @@ import { LeetSenseiError } from '../shared/errors';
 import { gitBlobSha1, sha256Hex } from '../shared/hash';
 import { normalizeSourceCode, uniquePreservingOrder } from '../shared/text';
 import type { Difficulty, NormalizedSubmission, RawSubmission } from './model';
+import { parseAcceptanceRate } from './acceptance';
 import { resolveLanguage } from './language';
 import { buildProblemSlug } from './slug';
 import { normalizeCategories } from './tags';
@@ -31,7 +32,7 @@ export function isAcceptedStatus(status: string): boolean {
   return status.trim() === ACCEPTED_STATUS;
 }
 
-function normalizeDifficulty(value: string | null): Difficulty {
+export function normalizeDifficulty(value: string | null): Difficulty {
   const trimmed = (value ?? '').trim().toLowerCase();
   if (trimmed === 'easy') return 'Easy';
   if (trimmed === 'medium') return 'Medium';
@@ -123,6 +124,7 @@ export async function normalizeSubmission(
   }
 
   const difficulty = normalizeDifficulty(raw.difficulty);
+  const acceptanceRate = parseAcceptanceRate(raw.acceptanceRate);
   if (difficulty === 'Unknown') {
     metadataIncomplete = true;
     warnings.push('LeetCode did not report a difficulty for this problem.');
@@ -142,6 +144,7 @@ export async function normalizeSubmission(
     titleSlug,
     slug,
     difficulty,
+    acceptanceRate,
     tags,
     categories,
     language,

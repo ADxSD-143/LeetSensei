@@ -1,3 +1,4 @@
+import { parseAcceptanceRate } from './acceptance';
 import {
   invalid,
   isIsoTimestamp,
@@ -42,6 +43,8 @@ export interface ManifestProblem {
   titleSlug: string;
   url: string;
   difficulty: string;
+  /** LeetCode acRate, 0-100, or null when unavailable or invalid. */
+  acceptanceRate: number | null;
   officialTags: string[];
   categories: string[];
   metadataIncomplete: boolean;
@@ -96,6 +99,18 @@ function validateProblem(value: unknown, key: string): ValidationResult<Manifest
   if (!titleSlug) return invalid(`problems.${key}.titleSlug: required`);
   const url = readString(value, 'url') ?? '';
   const difficulty = readString(value, 'difficulty') ?? 'Unknown';
+  const rawAcceptanceRate = value.acceptanceRate;
+  let acceptanceRate: number | null = null;
+  if (rawAcceptanceRate !== undefined && rawAcceptanceRate !== null) {
+    if (typeof rawAcceptanceRate !== 'number') {
+      return invalid(`problems.${key}.acceptanceRate: expected a number from 0 to 100`);
+    }
+    const parsedRate = parseAcceptanceRate(rawAcceptanceRate);
+    if (parsedRate === null) {
+      return invalid(`problems.${key}.acceptanceRate: expected a finite number from 0 to 100`);
+    }
+    acceptanceRate = parsedRate;
+  }
   const officialTags = readStringArray(value, 'officialTags');
   if (!officialTags) return invalid(`problems.${key}.officialTags: expected a string array`);
   const categories = readStringArray(value, 'categories');
@@ -123,6 +138,7 @@ function validateProblem(value: unknown, key: string): ValidationResult<Manifest
     titleSlug,
     url,
     difficulty,
+    acceptanceRate,
     officialTags,
     categories,
     metadataIncomplete,
@@ -236,9 +252,11 @@ function mergeFiles(existing: ManifestFile[], incoming: ManifestFile[]): Manifes
  */
 export function upsertProblem(manifest: Manifest, problem: ManifestProblem): Manifest {
   const existing = manifest.problems[problem.problemId];
-  const merged: ManifestProblem = existing
-    ? { ...problem, files: mergeFiles(existing.files, problem.files) }
-    : { ...problem, files: mergeFiles([], problem.files) };
+  const merged: ManifestProblem = {
+    ...problem,
+    acceptanceRate: problem.acceptanceRate ?? existing?.acceptanceRate ?? null,
+    files: mergeFiles(existing ? existing.files : [], problem.files),
+  };
   return {
     ...manifest,
     problems: { ...manifest.problems, [problem.problemId]: merged },

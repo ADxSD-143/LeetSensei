@@ -1,9 +1,12 @@
+import { assertSafeRepoPath } from '../core/paths';
 import { LeetSenseiError, toLeetSenseiError } from '../shared/errors';
 import { toBase64 } from '../shared/hash';
 import { createLogger } from '../shared/logger';
 import { API_BASE, type FetchLike } from './auth';
 import type {
   CommitResultSummary,
+  CreateRepoInput,
+  CreateRepoResult,
   GithubClient,
   RemoteFile,
   RemoteTree,
@@ -43,6 +46,11 @@ interface RequestOptions {
   attempts?: number;
   /** Preview/feature media type, e.g. for the recursive tree endpoint. */
   accept?: string;
+  /**
+   * Request-specific: a 422 from a fast-forward ref update is a branch-changed
+   * conflict and may be retried. It is never enabled globally.
+   */
+  retryable422?: boolean;
 }
 
 export function encodeRepoPath(path: string): string {
@@ -93,7 +101,12 @@ function describeHttpError(status: number, body: string): string {
   return `GitHub responded with HTTP ${status}.`;
 }
 
-export function mapHttpError(status: number, body: string, headers: Headers): LeetSenseiError {
+export function mapHttpError(
+  status: number,
+  body: string,
+  headers: Headers,
+  context: { retryable422?: boolean } = {},
+): LeetSenseiError {
   const message = describeHttpError(status, body);
   const remaining = headers.get('x-ratelimit-remaining');
   const details = { status, body: body.slice(0, 500) };
@@ -106,7 +119,7 @@ export function mapHttpError(status: number, body: string, headers: Headers): Le
     );
   }
   if (status === 403) {
-    if (remaining === '0') {
+    if (remaining === '0' || headers.get('retry-after') !== null) {
       return new LeetSenseiError('rate_limited', 'GitHub API rate limit reached.', {
         retryable: true,
         details,
@@ -127,8 +140,14 @@ export function mapHttpError(status: number, body: string, headers: Headers): Le
       { details },
     );
   }
-  if (status === 409 || status === 422) {
-    return new LeetSenseiError('remote_changed', message, { retryable: true, details });
+  if (status === 409) {
+    return new LeetSenseiError('conflict', message, { details });
+  }
+  if (status === 422) {
+    if (context.retryable422 === true) {
+      return new LeetSenseiError('remote_changed', message, { retryable: true, details });
+    }
+    return new LeetSenseiError('validation_failed', message, { details });
   }
   if (status === 429) {
     return new LeetSenseiError('rate_limited', 'GitHub rate limit reached.', {
@@ -249,7 +268,9 @@ export class RestGithubClient implements GithubClient {
       if (response.status === 404 && options.allowNotFound === true) return null;
 
       const body = await response.text().catch(() => '');
-      const error = mapHttpError(response.status, body, response.headers);
+      const error = mapHttpError(response.status, body, response.headers, {
+        retryable422: options.retryable422 === true,
+      });
       lastError = error;
       if (!error.retryable || attempt >= attempts) throw error;
 
@@ -316,6 +337,46 @@ export class RestGithubClient implements GithubClient {
     return repos;
   }
 
+  async createRepo(input: CreateRepoInput): Promise<CreateRepoResult> {
+    const payload = await this.request<{
+      name?: string;
+      full_name?: string;
+      default_branch?: string;
+      private?: boolean;
+      owner?: { login?: string };
+    }>('POST', '/user/repos', {
+      // Creating a repository is not idempotent: a retry after an ambiguous
+      // failure could create a second repository, so it is attempted once.
+      attempts: 1,
+      body: {
+        name: input.name,
+        private: input.isPrivate,
+        // A repository created without an initial commit has no branch, so the
+        // first sync would have nothing to commit onto. Auto-init gives us one.
+        auto_init: true,
+        ...(input.description === undefined ? {} : { description: input.description }),
+      },
+    });
+    if (!payload) {
+      throw new LeetSenseiError('internal', 'GitHub did not return the created repository.');
+    }
+    const owner = payload.owner?.login;
+    const name = payload.name;
+    if (typeof owner !== 'string' || typeof name !== 'string') {
+      throw new LeetSenseiError(
+        'internal',
+        'GitHub returned the created repository without an owner or name.',
+      );
+    }
+    return {
+      owner,
+      name,
+      fullName: payload.full_name ?? `${owner}/${name}`,
+      defaultBranch: payload.default_branch ?? 'main',
+      isPrivate: payload.private === true,
+    };
+  }
+
   async listBranches(ref: RepoRef): Promise<string[]> {
     const payload = await this.request<{ name?: string }[]>(
       'GET',
@@ -373,6 +434,7 @@ export class RestGithubClient implements GithubClient {
   }
 
   async getFileContent(ref: RepoRef, path: string): Promise<RemoteFile | null> {
+    assertSafeRepoPath(path);
     const payload = await this.request<{
       content?: string;
       encoding?: string;
@@ -407,6 +469,7 @@ export class RestGithubClient implements GithubClient {
   }
 
   async createTree(ref: RepoRef, baseTreeSha: string, entries: TreeEntry[]): Promise<string> {
+    for (const entry of entries) assertSafeRepoPath(entry.path);
     const payload = await this.request<{ sha?: string }>(
       'POST',
       `/repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}/git/trees`,
@@ -437,7 +500,9 @@ export class RestGithubClient implements GithubClient {
     const payload = await this.request<{ sha?: string; tree?: { sha?: string } }>(
       'POST',
       `/repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}/git/commits`,
-      { body: { message, tree: treeSha, parents } },
+      // A commit object is immutable and a retry would leave an orphan commit,
+      // so the outer commit loop owns retries.
+      { body: { message, tree: treeSha, parents }, attempts: 1 },
     );
     if (!payload || typeof payload.sha !== 'string') {
       throw new LeetSenseiError('internal', 'GitHub did not return a commit id.');
@@ -450,7 +515,9 @@ export class RestGithubClient implements GithubClient {
       'PATCH',
       `/repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}/git/refs/heads/${encodeRepoPath(ref.branch)}`,
       // force is never true: LeetSensei must not rewrite branch history.
-      { body: { sha: commitSha, force: false } },
+      // A 422 here is a fast-forward conflict, so this one request opts into
+      // conflict retry; every other 422 remains a terminal validation error.
+      { body: { sha: commitSha, force: false }, retryable422: true },
     );
   }
 

@@ -2,7 +2,23 @@ import { describe, expect, it } from 'vitest';
 import { MemoryStorageArea } from '../../src/storage/area';
 import { STORAGE_KEYS, StateRepository, emptySyncState } from '../../src/storage/repository';
 import { MANIFEST_PATH, REVISIONS_PATH } from '../../src/core/paths';
+import { createEmptyLedger, recordSolve } from '../../src/core/ranking';
 import { NOW, makeProblem } from '../helpers';
+
+class FailingStorageArea extends MemoryStorageArea {
+  failReads = false;
+  failWrites = false;
+
+  override async get<T>(key: string): Promise<T | undefined> {
+    if (this.failReads) throw new Error('read failed');
+    return super.get<T>(key);
+  }
+
+  override async set(key: string, value: unknown): Promise<void> {
+    if (this.failWrites) throw new Error('write failed');
+    return super.set(key, value);
+  }
+}
 
 async function makeRepository() {
   const area = new MemoryStorageArea();
@@ -201,6 +217,170 @@ describe('StateRepository: sync state', () => {
   });
 });
 
+describe('StateRepository: solve ledger migration', () => {
+  it('seeds from the manifest when no ledger exists', async () => {
+    const { repository } = await makeRepository();
+    await repository.saveManifest({
+      schemaVersion: 1,
+      generatedAt: NOW,
+      problems: { '0217': makeProblem({ difficulty: 'Hard' }) },
+    });
+    const loaded = await repository.loadSolveLedger();
+    expect(loaded.status).toBe('migrated');
+    if (loaded.status === 'recovery-required') return;
+    expect(loaded.ledger.schemaVersion).toBe(2);
+    expect(loaded.ledger.solves['0217']?.awardedXp).toBe(30);
+  });
+
+  it('migrates an existing v1 ledger without losing earned XP', async () => {
+    const { area, repository } = await makeRepository();
+    await area.set(STORAGE_KEYS.solves, {
+      schemaVersion: 1,
+      generatedAt: NOW,
+      acknowledgedRank: 0,
+      solves: {
+        '0217': {
+          problemId: '0217',
+          slug: '0217-contains-duplicate',
+          difficulty: 'Medium',
+          solvedAt: NOW,
+          solvedAtSource: 'submission',
+        },
+      },
+    });
+    const loaded = await repository.loadSolveLedger();
+    expect(loaded.status).toBe('migrated');
+    if (loaded.status === 'recovery-required') return;
+    expect(loaded.ledger.solves['0217']?.awardedXp).toBe(22);
+    expect(loaded.warnings).toEqual([]);
+  });
+
+  it('persists a v1-to-v2 migration with the existing solve and XP intact', async () => {
+    const { area, repository } = await makeRepository();
+    const raw = {
+      schemaVersion: 1,
+      generatedAt: NOW,
+      acknowledgedRank: 1,
+      solves: {
+        '0217': {
+          problemId: '0217',
+          slug: '0217-contains-duplicate',
+          difficulty: 'Hard',
+          solvedAt: NOW,
+          solvedAtSource: 'submission',
+        },
+      },
+    };
+    await area.set(STORAGE_KEYS.solves, raw);
+    const loaded = await repository.loadSolveLedger();
+    expect(loaded.status).toBe('migrated');
+    if (loaded.status === 'recovery-required') return;
+
+    await repository.saveSolveLedger(loaded.ledger);
+
+    expect(await area.get(STORAGE_KEYS.solves)).toEqual({
+      schemaVersion: 2,
+      generatedAt: NOW,
+      acknowledgedRank: 1,
+      solves: {
+        '0217': {
+          problemId: '0217',
+          slug: '0217-contains-duplicate',
+          difficulty: 'Hard',
+          awardedXp: 30,
+          solvedAt: NOW,
+          solvedAtSource: 'submission',
+        },
+      },
+    });
+  });
+
+  it('requires recovery for malformed data and keeps the stored value unchanged', async () => {
+    const { area, repository } = await makeRepository();
+    const raw = {
+      schemaVersion: 2,
+      generatedAt: NOW,
+      acknowledgedRank: 0,
+      solves: {
+        '0217': {
+          problemId: '0217',
+          slug: '0217-contains-duplicate',
+          difficulty: 'Hard',
+          awardedXp: 30,
+          solvedAt: null,
+          solvedAtSource: 'manifest',
+        },
+        damaged: 'keep-this-value',
+      },
+    };
+    await area.set(STORAGE_KEYS.solves, raw);
+    const loaded = await repository.loadSolveLedger();
+    expect(loaded.status).toBe('recovery-required');
+    if (loaded.status === 'recovery-required') expect(loaded.raw).toEqual(raw);
+    const candidate = createEmptyLedger(new Date(NOW));
+    await expect(repository.saveSolveLedger(candidate)).rejects.toMatchObject({
+      code: 'ranking_recovery_required',
+    });
+    const stored = await area.get(STORAGE_KEYS.solves);
+    expect(stored).toEqual(raw);
+    expect(JSON.stringify(stored)).toBe(JSON.stringify(raw));
+  });
+
+  it('does not overwrite a ledger from a future schema', async () => {
+    const { area, repository } = await makeRepository();
+    const raw = { schemaVersion: 99, opaque: { xp: 12345 }, solves: { untouched: true } };
+    await area.set(STORAGE_KEYS.solves, raw);
+    const loaded = await repository.loadSolveLedger();
+    expect(loaded.status).toBe('recovery-required');
+    if (loaded.status === 'recovery-required') expect(loaded.raw).toEqual(raw);
+    await expect(
+      repository.saveSolveLedger(createEmptyLedger(new Date(NOW))),
+    ).rejects.toMatchObject({
+      code: 'ranking_recovery_required',
+    });
+    const stored = await area.get(STORAGE_KEYS.solves);
+    expect(stored).toEqual(raw);
+    expect(JSON.stringify(stored)).toBe(JSON.stringify(raw));
+  });
+
+  it('reports storage read failures as recovery-required', async () => {
+    const area = new FailingStorageArea();
+    const repository = new StateRepository(area);
+    area.failReads = true;
+    const loaded = await repository.loadSolveLedger();
+    expect(loaded.status).toBe('recovery-required');
+    await expect(
+      repository.saveSolveLedger(createEmptyLedger(new Date(NOW))),
+    ).rejects.toMatchObject({
+      code: 'ranking_recovery_required',
+    });
+  });
+
+  it('surfaces storage write failures and preserves the previous ledger', async () => {
+    const area = new FailingStorageArea();
+    const repository = new StateRepository(area);
+    const before = createEmptyLedger(new Date(NOW));
+    await repository.saveSolveLedger(before);
+    const next = recordSolve(
+      before,
+      {
+        problemId: '0217',
+        slug: '0217-contains-duplicate',
+        difficulty: 'Hard',
+        solvedAt: NOW,
+        solvedAtSource: 'submission',
+      },
+      new Date(NOW),
+    ).ledger;
+    area.failWrites = true;
+    await expect(repository.saveSolveLedger(next)).rejects.toMatchObject({
+      code: 'ranking_recovery_required',
+    });
+    area.failWrites = false;
+    expect(await area.get(STORAGE_KEYS.solves)).toEqual(before);
+  });
+});
+
 describe('StateRepository: pending job', () => {
   it('round-trips and clears', async () => {
     const { repository } = await makeRepository();
@@ -212,6 +392,7 @@ describe('StateRepository: pending job', () => {
         titleSlug: 't',
         slug: '0217-t',
         difficulty: 'Easy',
+        acceptanceRate: null,
         tags: [],
         categories: ['Array'],
         language: { id: 'python3', label: 'Python 3', extension: 'py' },

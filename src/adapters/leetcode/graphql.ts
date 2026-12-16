@@ -27,6 +27,7 @@ export const QUESTION_QUERY = `query questionData($titleSlug: String!) {
     title
     titleSlug
     difficulty
+    acRate
     topicTags { name slug }
   }
 }`;
@@ -44,6 +45,7 @@ export const SUBMISSION_DETAILS_QUERY = `query submissionDetails($submissionId: 
       title
       titleSlug
       difficulty
+      acRate
       topicTags { name slug }
     }
   }

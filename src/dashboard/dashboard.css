@@ -69,14 +69,22 @@
   inset: 0;
   z-index: 0;
   pointer-events: none;
+  /* A real perspective on the scene's plane. Each layer is pushed along z by its
+     own --z, so the stack recedes and the pointer parallax reads as depth rather
+     than a flat slide. */
+  perspective: 1100px;
+  perspective-origin: 50% 44%;
 }
 
 .ls-hero__layer {
   position: absolute;
-  inset: -6%;
-  width: 112%;
-  height: 112%;
+  inset: -10%;
+  width: 120%;
+  height: 120%;
   object-fit: cover;
+  /* `translate` (the individual property) carries the static depth, so the
+     keyframes below can keep owning `transform` for the parallax and drift. */
+  translate: 0 0 calc(var(--z, 0) * 1px);
   transform: translate3d(
     calc(var(--px, 0) * var(--depth, 4) * 1px),
     calc(var(--py, 0) * var(--depth, 4) * 1px),
@@ -87,39 +95,52 @@
 
 .ls-hero__layer--texture {
   --depth: 1.5;
+  --z: -34;
   opacity: 0.85;
   mix-blend-mode: screen;
 }
 
 .ls-hero__layer--moon {
   --depth: 2.8;
+  --z: -28;
   animation: ls-moon-entrance 1.2s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .ls-hero__layer--ridges {
   --depth: 4.8;
+  --z: -20;
   animation: ls-ridges-entrance 1.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* The dojo sits between the far ridges and the near temple. */
+.ls-hero__layer--dojo {
+  --depth: 5.6;
+  --z: -15;
 }
 
 /* Mid-ground fog: slow continuous drift behind temple and ronin */
 .ls-hero__layer--fog-mid {
   --depth: 6.5;
+  --z: -9;
   opacity: 0.75;
   animation: ls-fog-drift-mid 32s ease-in-out infinite alternate;
 }
 
 .ls-hero__layer--temple {
   --depth: 7.5;
+  --z: -4;
 }
 
 .ls-hero__layer--ronin {
   --depth: 9.8;
+  --z: 0;
   animation: ls-ronin-breeze 7s ease-in-out infinite alternate;
 }
 
 /* Foreground fog: drifting in opposite direction at different speed for real 3D depth */
 .ls-hero__layer--fog-fore {
   --depth: 13.5;
+  --z: 16;
   opacity: 0.85;
   animation: ls-fog-drift-fore 22s ease-in-out infinite alternate;
 }
@@ -260,6 +281,89 @@
   }
 }
 
+/* A four-point shuriken, spinning slowly in the near foreground. Pure CSS motion
+   over a static SVG; removed entirely when motion is reduced. */
+.ls-hero__shuriken {
+  position: absolute;
+  right: 9%;
+  top: 15%;
+  width: 46px;
+  height: 46px;
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0.85;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.5));
+  animation: ls-shuriken-float 12s ease-in-out infinite alternate;
+}
+
+.ls-hero__shuriken img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  animation: ls-shuriken-spin 9s linear infinite;
+}
+
+@keyframes ls-shuriken-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@keyframes ls-shuriken-float {
+  from {
+    translate: 0 0;
+  }
+  to {
+    translate: 8px -16px;
+  }
+}
+
+/* One katana slash crosses the scene on a long, quiet cycle. */
+.ls-hero__slash {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.ls-hero__slash::before {
+  content: '';
+  position: absolute;
+  top: -40%;
+  left: 0;
+  width: 22%;
+  height: 180%;
+  rotate: 16deg;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.05) 34%,
+    rgba(255, 255, 255, 0.92) 50%,
+    rgba(255, 255, 255, 0.05) 66%,
+    transparent 100%
+  );
+  filter: blur(0.5px);
+  opacity: 0;
+  animation: ls-slash-sweep 11s ease-in-out infinite;
+}
+
+@keyframes ls-slash-sweep {
+  0%,
+  70% {
+    opacity: 0;
+    translate: -30vw 0;
+  }
+  74% {
+    opacity: 0.9;
+  }
+  84%,
+  100% {
+    opacity: 0;
+    translate: 120vw 0;
+  }
+}
+
 /* Sparse drifting motes: six dots, no images, disabled on touch and reduced motion. */
 .ls-hero__motes {
   position: absolute;
@@ -391,7 +495,7 @@
 
 .ls-hero__title em {
   font-style: normal;
-  color: var(--ls-accent);
+  color: var(--ls-accent-bright);
 }
 
 .ls-hero__meta {
@@ -500,6 +604,124 @@
   text-transform: uppercase;
 }
 
+/* "MAX" has to fit the same disc as a percentage. */
+.ls-level-ring__value--max {
+  font-family: var(--ls-font-mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+/* Rank emblem: a small stamped seal, tinted by tier. */
+.ls-rank-emblem {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  border-bottom-width: 2px;
+  border-radius: 3px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  font-family: var(--ls-font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1;
+}
+
+.ls-rank-emblem--iron {
+  color: var(--ls-muted);
+}
+.ls-rank-emblem--bronze {
+  color: color-mix(in srgb, var(--ls-gold) 70%, var(--ls-muted));
+}
+.ls-rank-emblem--gold {
+  color: var(--ls-gold);
+}
+.ls-rank-emblem--crimson {
+  color: var(--ls-accent-bright);
+}
+.ls-rank-emblem--mythic {
+  color: var(--ls-text);
+  border-color: var(--ls-accent);
+  background: color-mix(in srgb, var(--ls-accent) 18%, transparent);
+}
+
+/* Rank-up banner: shown once, for a real transition. */
+.ls-rankup {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 14px;
+  border: 1px solid var(--ls-accent);
+  border-left-width: 3px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ls-accent) 12%, var(--ls-surface));
+  animation: ls-rankup-in 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ls-rankup__label {
+  font-family: var(--ls-font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--ls-accent-bright);
+}
+
+.ls-rankup__title {
+  font-family: var(--ls-font-display);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+@keyframes ls-rankup-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Unique-solve split by difficulty. */
+.ls-solve-split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ls-solve-split__item {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--ls-input-border);
+  border-radius: 3px;
+  font-family: var(--ls-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--ls-muted);
+  white-space: nowrap;
+}
+
+.ls-solve-split__item--easy {
+  color: var(--ls-ok);
+  border-color: color-mix(in srgb, var(--ls-ok) 45%, var(--ls-border));
+}
+.ls-solve-split__item--medium {
+  color: var(--ls-warn);
+  border-color: color-mix(in srgb, var(--ls-warn) 45%, var(--ls-border));
+}
+.ls-solve-split__item--hard {
+  color: var(--ls-err);
+  border-color: color-mix(in srgb, var(--ls-err) 45%, var(--ls-border));
+}
+.ls-solve-split__item--unknown {
+  color: var(--ls-muted);
+}
+
 .ls-level__body {
   display: flex;
   flex-direction: column;
@@ -597,61 +819,58 @@
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
 }
 
-/* Quest cards are bone paper with ink rules: no coloured fills, no tan or gold
-   bordering. Colours come from the `ls-paper` token remap in the markup, so both
-   themes resolve correctly; only the paper texture is defined here. */
+/* Quest cards are dark lacquer: a charcoal-crimson surface, a subtle iron border
+   and a restrained inner highlight. No parchment, no texture. */
 .ls-quest {
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 12px 14px;
-  border-left: 3px solid var(--ls-ink-line);
+  background-color: var(--ls-surface);
+  border: 1px solid var(--ls-border);
+  border-left: 3px solid var(--ls-border-strong);
   border-radius: 4px;
-  /* Paper sheen plus faint ruled hairlines, from the earlier polish pass. */
-  background-image:
-    linear-gradient(135deg, rgba(255, 255, 255, 0.16), transparent 48%),
-    repeating-linear-gradient(
-      0deg,
-      rgba(58, 48, 31, 0.018) 0,
-      rgba(58, 48, 31, 0.018) 1px,
-      transparent 1px,
-      transparent 4px
-    );
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+  /* The rating slash is drawn just outside the card box and must not escape it. */
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(240, 228, 223, 0.04);
   transition:
     border-color 0.16s ease,
+    background-color 0.16s ease,
     box-shadow 0.16s ease,
     transform 0.16s ease;
 }
 
-/* A thin inner paper rule, like a ruled journal line. */
+/* A thin inner rule, the pressed edge of a lacquered panel. */
 .ls-quest::after {
   content: '';
   position: absolute;
   inset: 4px;
-  border: 1px solid color-mix(in srgb, var(--ls-ink) 10%, transparent);
+  border: 1px solid rgba(240, 228, 223, 0.05);
   border-radius: 2px;
   pointer-events: none;
 }
 
 .ls-quest:hover {
-  border-color: var(--ls-ink-line);
+  background-color: var(--ls-surface-alt);
+  border-color: var(--ls-border-strong);
   box-shadow:
-    0 5px 16px rgba(0, 0, 0, 0.16),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+    var(--ls-shadow-soft),
+    inset 0 1px 0 rgba(240, 228, 223, 0.06);
   transform: translateY(-1px);
 }
 
-/* Due state is carried by a restrained crimson edge, not by filling the card. */
+/* Due state: crimson edge for overdue, a muted red edge and full border for due
+   today, subdued iron for what is still ahead. */
 .ls-quest--overdue {
-  border-left-color: var(--ls-ink-err);
+  border-left-color: var(--ls-accent);
 }
 .ls-quest--due {
-  border-left-color: color-mix(in srgb, var(--ls-ink-err) 52%, transparent);
+  border-color: color-mix(in srgb, var(--ls-accent) 45%, var(--ls-border));
+  border-left-color: color-mix(in srgb, var(--ls-accent) 62%, var(--ls-border));
 }
 .ls-quest--upcoming {
-  border-left-color: var(--ls-ink-line);
+  border-left-color: var(--ls-border);
 }
 .ls-quest--mastered {
   border-left-color: var(--ls-ok);
@@ -674,7 +893,7 @@
 }
 
 .ls-quest__title:hover {
-  color: var(--ls-accent);
+  color: var(--ls-accent-bright);
   text-decoration: underline;
 }
 
@@ -718,14 +937,19 @@
   white-space: nowrap;
 }
 
+/* Difficulty seals: muted jade, antique gold, deep crimson - each a small
+   stamped chip, distinct in both hue and fill. */
 .ls-seal--easy {
   color: var(--ls-ok);
+  background: var(--ls-ok-bg);
 }
 .ls-seal--medium {
   color: var(--ls-warn);
+  background: var(--ls-warn-bg);
 }
 .ls-seal--hard {
   color: var(--ls-err);
+  background: var(--ls-err-bg);
 }
 .ls-seal--unknown {
   color: var(--ls-muted);
@@ -748,6 +972,42 @@
   100% {
     opacity: 1;
     transform: scale(1) rotate(0);
+  }
+}
+
+/* --------------------------------------------------------------- quest board */
+
+/* The katana cut that crosses a card as it is rated. */
+.ls-quest::before {
+  content: '';
+  position: absolute;
+  left: -10%;
+  top: 50%;
+  width: 120%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #ffffff 45%, var(--ls-accent) 55%, transparent);
+  box-shadow: 0 0 10px var(--ls-accent);
+  opacity: 0;
+  rotate: -14deg;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.ls-quest.is-completing::before {
+  animation: ls-slash 0.24s ease-out;
+}
+
+@keyframes ls-slash {
+  0% {
+    opacity: 0;
+    transform: translateX(-60%);
+  }
+  40% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(60%);
   }
 }
 
@@ -781,22 +1041,24 @@
   align-items: center;
 }
 
+/* Review actions: dark chips with one restrained accent each, so Again, Hard,
+   Easy and Open stay tellable apart without any of them shouting. */
 .ls-btn-easy {
-  border-color: color-mix(in srgb, var(--ls-ok) 50%, transparent);
-  color: var(--ls-ok);
   background: var(--ls-ok-bg);
+  border-color: color-mix(in srgb, var(--ls-ok) 45%, var(--ls-border));
+  color: var(--ls-ok);
 }
 
 .ls-btn-hard {
-  border-color: color-mix(in srgb, var(--ls-warn) 50%, transparent);
-  color: var(--ls-warn);
   background: var(--ls-warn-bg);
+  border-color: color-mix(in srgb, var(--ls-warn) 45%, var(--ls-border));
+  color: var(--ls-warn);
 }
 
 .ls-btn-again {
-  border-color: color-mix(in srgb, var(--ls-err) 50%, transparent);
-  color: var(--ls-err);
   background: var(--ls-err-bg);
+  border-color: color-mix(in srgb, var(--ls-err) 45%, var(--ls-border));
+  color: var(--ls-err);
 }
 
 .ls-btn-easy:hover:not(:disabled),
@@ -815,23 +1077,10 @@
   display: flex;
   flex-direction: column;
   gap: 0;
-}
-
-/* The journal is a bound page rather than a list of dark rows. */
-.ls-journal.ls-paper {
   padding: 4px 16px;
-  border-radius: 4px;
-}
-
-/* Objectives and conflicts sit on paper too; the tokens are remapped on the
-   list, so each row is a leaf. */
-.ls-list.ls-paper-tokens li {
   background-color: var(--ls-surface);
-  background-image: url('art/paper-grain.svg');
-  background-size: 120px 120px;
   border: 1px solid var(--ls-border);
   border-radius: 4px;
-  color: var(--ls-text);
 }
 
 .ls-journal__row {
@@ -921,10 +1170,16 @@
 }
 
 .ls-tilt {
-  transform: perspective(1000px) rotateX(calc(var(--tilt-x, 0) * 1deg))
-    rotateY(calc(var(--tilt-y, 0) * 1deg));
-  transition: transform 0.18s ease;
+  transform: perspective(1000px) translateZ(calc(var(--lift, 0) * 1px))
+    rotateX(calc(var(--tilt-x, 0) * 1deg)) rotateY(calc(var(--tilt-y, 0) * 1deg));
+  transition:
+    transform 0.18s ease,
+    box-shadow 0.18s ease;
   transform-style: preserve-3d;
+}
+
+.ls-tilt:hover {
+  box-shadow: var(--ls-depth-shadow);
 }
 
 .ls-reveal {
@@ -1077,7 +1332,7 @@
   font-family: var(--ls-font-mono);
   font-size: 10px;
   letter-spacing: 0.16em;
-  color: var(--ls-accent);
+  color: var(--ls-accent-bright);
   text-transform: uppercase;
   margin-bottom: 4px;
 }
@@ -1132,6 +1387,10 @@
   flex-direction: column;
   gap: 8px;
   margin-top: 6px;
+  /* Twelve ranks: keep the modal a sane height. */
+  max-height: min(52vh, 420px);
+  overflow-y: auto;
+  padding-right: 2px;
 }
 
 .ls-rank-ladder__row {
@@ -1185,6 +1444,12 @@
 
   .ls-hero__content {
     padding: 22px 20px 24px;
+  }
+
+  /* The star is anchored to the right edge; below this width the copy reaches
+     it, so it is dropped rather than allowed to collide with the headline. */
+  .ls-hero__shuriken {
+    display: none;
   }
 
   .ls-status {
@@ -1307,7 +1572,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ls-hero__art::after {
+  .ls-hero::after {
     animation: none !important;
     opacity: 0;
   }
@@ -1328,7 +1593,9 @@
 
   /* Pure decoration: remove it rather than freeze it mid-drift. */
   .ls-hero__motes,
-  .ls-hero__glint {
+  .ls-hero__glint,
+  .ls-hero__shuriken,
+  .ls-hero__slash {
     display: none !important;
   }
 
@@ -1341,7 +1608,6 @@
     transform: none;
   }
 }
-
 
 /* ------------------------------------------------------------ enemy system */
 /* Append to the end of dashboard.css. Uses only existing theme tokens plus
@@ -1535,6 +1801,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ls-quest--boss { animation: none !important; }
-  .ls-quest.is-completing::before { animation: none !important; }
+  .ls-quest--boss {
+    animation: none !important;
+  }
+  .ls-quest.is-completing::before {
+    animation: none !important;
+  }
 }

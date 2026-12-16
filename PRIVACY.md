@@ -3,7 +3,7 @@
 **Effective date:** 21 October 2026
 **Applies to:** the LeetSensei browser extension, version 1.0.0 and later.
 
-LeetSensei is an open-source extension that saves the LeetCode solutions you get Accepted
+LeetSensei is a proprietary, source-available extension that saves the LeetCode solutions you get Accepted
 into a GitHub repository you choose, and helps you revise them later. This policy explains
 exactly what it stores, what it sends, and to whom. It is deliberately short, because
 LeetSensei does very little: there is no account system, no server of ours, and no analytics.
@@ -95,5 +95,7 @@ Open an issue at <https://github.com/ADxSD-143/LeetSensei/issues> for privacy qu
 the private security advisory form for anything sensitive:
 <https://github.com/ADxSD-143/LeetSensei/security/advisories/new>.
 
-LeetSensei is free and open source under the MIT license. You can verify every statement above
-in the source code — see `docs/SECURITY.md` for a map of which file implements which promise.
+LeetSensei is proprietary software, available for source inspection and personal,
+non-commercial use under the current LICENSE; historical MIT copies remain under the
+historical MIT grant. You can verify every statement above in the source code — see
+`docs/SECURITY.md` for a map of which file implements which promise.

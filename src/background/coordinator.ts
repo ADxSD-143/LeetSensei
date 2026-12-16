@@ -1,5 +1,5 @@
 import { VERSION } from '../config';
-import { MANIFEST_PATH, REVISIONS_PATH } from '../core/paths';
+import { MANIFEST_PATH, REVISIONS_PATH, assertSafeRepoPath } from '../core/paths';
 import { migrateManifest } from '../core/manifest';
 import { createEmptyRevisionStore, migrateRevisionStore, applyReview } from '../core/revisions';
 import { completeSync, prepareSync, type PreparedSync } from '../core/pipeline';
@@ -7,7 +7,16 @@ import { renderTrackerJson, type PlanResult } from '../core/plan';
 import { applyConflictDecision } from '../core/resolve';
 import type { ConflictDecision } from '../core/conflicts';
 import type { PlannedFile, RawSubmission, ReviewRating, SyncPlan } from '../core/model';
+import { buildProblemSlug } from '../core/slug';
+import { isAcceptedStatus, normalizeDifficulty } from '../core/normalize';
 import { summarizeSchedule } from '../core/schedule';
+import {
+  acknowledgeRank as acknowledgeRankInLedger,
+  computeRanking,
+  recordSolve,
+  type LedgerMigration,
+  type SolveLedger,
+} from '../core/ranking';
 import type { ErrorCode } from '../shared/errors';
 import { LeetSenseiError, messageForError, toLeetSenseiError } from '../shared/errors';
 import { createLogger } from '../shared/logger';
@@ -15,11 +24,17 @@ import type { SyncStatusReport } from '../shared/messages';
 import { gitBlobSha1 } from '../shared/hash';
 import { commitFiles } from '../github/commit';
 import { loadRemoteTree, pushPlan } from '../github/sync';
-import type { GithubClient, RemoteTree, RepoListItem, RepoRef } from '../github/types';
+import type {
+  CreateRepoResult,
+  GithubClient,
+  RemoteTree,
+  RepoListItem,
+  RepoRef,
+} from '../github/types';
 import type { PendingJob, SyncState } from '../storage/repository';
 import { StateRepository } from '../storage/repository';
 import type { Settings } from '../storage/settings';
-import { isRepoConfigured } from '../storage/settings';
+import { isRepoConfigured, sanitizeRepoPart } from '../storage/settings';
 import { buildOverview, type Overview } from './overview';
 
 /**
@@ -107,6 +122,16 @@ export class SyncCoordinator {
     await this.repository.saveSyncState(syncState);
     this.onStatus(status);
     return status;
+  }
+
+  private requireSolveLedger(result: LedgerMigration): SolveLedger {
+    if (result.status === 'recovery-required') {
+      throw new LeetSenseiError(
+        'ranking_recovery_required',
+        `Ranking data needs recovery before it can be changed: ${result.reason}`,
+      );
+    }
+    return result.ledger;
   }
 
   private statusPatch(partial: Partial<SyncStatusReport>): SyncStatusReport {
@@ -217,6 +242,11 @@ export class SyncCoordinator {
         );
       }
 
+      // The accepted solve is recorded before any upload is attempted: XP
+      // reflects solving a problem, not being able to reach GitHub. Recording is
+      // idempotent, so retries and duplicate detections cannot award twice.
+      await this.recordAcceptedSolve(raw);
+
       const blocked = this.blockReason(settings, auth);
       if (blocked !== null) {
         syncState.queued = [...syncState.queued, raw].slice(-20);
@@ -249,6 +279,78 @@ export class SyncCoordinator {
       }
 
       return this.syncNow(raw, settings, syncState, auth.token);
+    });
+  }
+
+  /**
+   * Records one accepted solve in the ledger.
+   *
+   * Only a reliably detected Accepted verdict may award XP. The solve record is
+   * derived from the submission's own metadata, so XP is recorded even when
+   * source-code extraction, language mapping or GitHub sync later fails. The
+   * ledger holds at most one record per canonical problem, so repeated
+   * detections, retries and a second accepted submission award nothing new.
+   */
+  private async recordAcceptedSolve(raw: RawSubmission): Promise<void> {
+    if (!isAcceptedStatus(raw.status)) return;
+    const submissionId = (raw.submissionId ?? '').trim();
+    if (submissionId === '') return;
+
+    const titleSlug = raw.titleSlug ?? raw.problemTitle;
+    if (!raw.problemId && !titleSlug) return;
+
+    const { slug, problemId } = buildProblemSlug({
+      problemId: raw.problemId,
+      titleSlug,
+      title: raw.problemTitle,
+    });
+
+    let solvedAt: string | null = null;
+    let solvedAtSource: 'submission' | 'manifest' = 'manifest';
+    if (typeof raw.submittedAt === 'string' && raw.submittedAt.trim() !== '') {
+      const parsed = new Date(raw.submittedAt);
+      if (!Number.isNaN(parsed.getTime())) {
+        solvedAt = parsed.toISOString();
+        solvedAtSource = 'submission';
+      }
+    }
+
+    const now = this.now();
+    const ledger = this.requireSolveLedger(await this.repository.loadSolveLedger());
+    const result = recordSolve(
+      ledger,
+      {
+        problemId,
+        slug,
+        difficulty: normalizeDifficulty(raw.difficulty),
+        solvedAt,
+        solvedAtSource,
+      },
+      now,
+    );
+
+    if (result.outcome === 'new' || result.outcome === 'difficulty-updated') {
+      await this.repository.saveSolveLedger(result.ledger);
+      logger.info('Solve ledger updated', {
+        outcome: result.outcome,
+        problemId,
+        difficulty: normalizeDifficulty(raw.difficulty),
+        xpDelta: result.xpDelta,
+      });
+    }
+  }
+
+  /**
+   * Marks the current rank as seen, so a rank-up banner is shown once for a
+   * genuine transition and never replays on refresh.
+   */
+  async acknowledgeRank(): Promise<void> {
+    return this.run(async () => {
+      const now = this.now();
+      const ledger = this.requireSolveLedger(await this.repository.loadSolveLedger());
+      const ranking = computeRanking(ledger, now);
+      const updated = acknowledgeRankInLedger(ledger, ranking.rankIndex, now);
+      if (updated !== ledger) await this.repository.saveSolveLedger(updated);
     });
   }
 
@@ -358,16 +460,19 @@ export class SyncCoordinator {
     const { value: revisions } = await this.repository.loadRevisions();
     const tree = await this.remoteTree(client, ref, syncState, true);
 
+    const readRemoteFile = async (path: string) => {
+      const file = await client.getFileContent(ref, path);
+      return file === null ? null : { content: file.content, blobSha: file.blobSha };
+    };
     const outcome = await prepareSync({
       raw,
       manifest,
       revisions,
       remoteFiles: tree.files,
       knownTrackerShas: new Map(Object.entries(syncState.trackerShas)),
-      readRemoteContent: async (path) => {
-        const file = await client.getFileContent(ref, path);
-        return file?.content ?? null;
-      },
+      readRemoteFile,
+      remoteTreeTruncated: tree.truncated,
+      readRemoteContent: async (path) => (await readRemoteFile(path))?.content ?? null,
       nowIso: this.nowIso(),
       fallbackCategory: settings.fallbackCategory,
       revisionIntervals: settings.revisionIntervals,
@@ -378,6 +483,7 @@ export class SyncCoordinator {
     }
 
     const prepared: PreparedSync = outcome.prepared;
+    for (const [path, sha] of prepared.remoteFiles) tree.files.set(path, sha);
 
     if (prepared.conflicts.length > 0) {
       const job: PendingJob = {
@@ -561,6 +667,7 @@ export class SyncCoordinator {
       }
 
       try {
+        assertSafeRepoPath(path);
         const ref = this.refFrom(settings);
         const client = this.createClient(auth.token);
         const tree = await this.remoteTree(client, ref, syncState, true);
@@ -777,71 +884,82 @@ export class SyncCoordinator {
         let problemsAdded = 0;
         let revisionsAdded = 0;
 
-        if (tree.files.has(MANIFEST_PATH)) {
-          const remoteFile = await client.getFileContent(ref, MANIFEST_PATH);
-          if (remoteFile !== null) {
-            const outcome = migrateManifest(
-              JSON.parse(remoteFile.content) as unknown,
-              this.nowIso(),
+        // A truncated recursive tree cannot prove a tracker file is absent, so
+        // when truncation is reported we always verify the path directly.
+        const manifestFile =
+          tree.files.has(MANIFEST_PATH) || tree.truncated
+            ? await client.getFileContent(ref, MANIFEST_PATH)
+            : null;
+        if (manifestFile !== null) {
+          const outcome = migrateManifest(
+            JSON.parse(manifestFile.content) as unknown,
+            this.nowIso(),
+          );
+          if (!outcome.ok || !outcome.manifest) {
+            throw new LeetSenseiError(
+              'invalid_manifest',
+              `The repository manifest could not be used (${outcome.errors[0] ?? 'invalid data'}).`,
             );
-            if (!outcome.ok || !outcome.manifest) {
-              throw new LeetSenseiError(
-                'invalid_manifest',
-                `The repository manifest could not be used (${outcome.errors[0] ?? 'invalid data'}).`,
-              );
-            }
-            const merged = {
-              ...localManifest.value,
-              problems: { ...localManifest.value.problems },
-            };
-            for (const [problemId, remoteProblem] of Object.entries(outcome.manifest.problems)) {
-              const local = merged.problems[problemId];
-              if (!local || remoteProblem.updatedAt > local.updatedAt) {
-                merged.problems[problemId] = remoteProblem;
-                problemsAdded += 1;
-              }
-            }
-            merged.generatedAt = this.nowIso();
-            await this.repository.saveManifest(merged);
           }
+          const merged = {
+            ...localManifest.value,
+            problems: { ...localManifest.value.problems },
+          };
+          for (const [problemId, remoteProblem] of Object.entries(outcome.manifest.problems)) {
+            const local = merged.problems[problemId];
+            if (!local || remoteProblem.updatedAt > local.updatedAt) {
+              merged.problems[problemId] = remoteProblem;
+              problemsAdded += 1;
+            }
+          }
+          merged.generatedAt = this.nowIso();
+          await this.repository.saveManifest(merged);
         }
 
-        if (tree.files.has(REVISIONS_PATH)) {
-          const remoteFile = await client.getFileContent(ref, REVISIONS_PATH);
-          if (remoteFile !== null) {
-            const outcome = migrateRevisionStore(
-              JSON.parse(remoteFile.content) as unknown,
-              this.nowIso(),
+        const revisionsFile =
+          tree.files.has(REVISIONS_PATH) || tree.truncated
+            ? await client.getFileContent(ref, REVISIONS_PATH)
+            : null;
+        if (revisionsFile !== null) {
+          const outcome = migrateRevisionStore(
+            JSON.parse(revisionsFile.content) as unknown,
+            this.nowIso(),
+          );
+          if (!outcome.ok || !outcome.store) {
+            throw new LeetSenseiError(
+              'invalid_revision_data',
+              `The repository revision backup could not be used (${outcome.errors[0] ?? 'invalid data'}).`,
             );
-            if (!outcome.ok || !outcome.store) {
-              throw new LeetSenseiError(
-                'invalid_revision_data',
-                `The repository revision backup could not be used (${outcome.errors[0] ?? 'invalid data'}).`,
-              );
-            }
-            const base = localRevisions.value;
-            const merged = { ...base, problems: { ...base.problems } };
-            for (const [problemId, remoteRecord] of Object.entries(outcome.store.problems)) {
-              const local = merged.problems[problemId];
-              const remoteIsNewer =
-                local === undefined ||
-                (remoteRecord.lastReviewedAt ?? '') > (local.lastReviewedAt ?? '');
-              if (remoteIsNewer) {
-                merged.problems[problemId] = remoteRecord;
-                revisionsAdded += 1;
-              }
-            }
-            merged.generatedAt = this.nowIso();
-            await this.repository.saveRevisions(merged);
           }
+          const base = localRevisions.value;
+          const merged = { ...base, problems: { ...base.problems } };
+          for (const [problemId, remoteRecord] of Object.entries(outcome.store.problems)) {
+            const local = merged.problems[problemId];
+            const remoteIsNewer =
+              local === undefined ||
+              (remoteRecord.lastReviewedAt ?? '') > (local.lastReviewedAt ?? '');
+            if (remoteIsNewer) {
+              merged.problems[problemId] = remoteRecord;
+              revisionsAdded += 1;
+            }
+          }
+          merged.generatedAt = this.nowIso();
+          await this.repository.saveRevisions(merged);
         }
 
-        // Adopt the repository's tracker blob ids so the next sync matches up.
-        syncState.trackerShas = {
-          ...syncState.trackerShas,
-          ...(blobIdOrNothing(tree, MANIFEST_PATH) ?? {}),
-          ...(blobIdOrNothing(tree, REVISIONS_PATH) ?? {}),
-        };
+        // Adopt the repository's trailer blob ids so the next sync matches up.
+        const adopted: Record<string, string> = {};
+        if (manifestFile !== null) adopted[MANIFEST_PATH] = manifestFile.blobSha;
+        else if (!tree.truncated) {
+          const sha = tree.files.get(MANIFEST_PATH);
+          if (sha !== undefined) adopted[MANIFEST_PATH] = sha;
+        }
+        if (revisionsFile !== null) adopted[REVISIONS_PATH] = revisionsFile.blobSha;
+        else if (!tree.truncated) {
+          const sha = tree.files.get(REVISIONS_PATH);
+          if (sha !== undefined) adopted[REVISIONS_PATH] = sha;
+        }
+        syncState.trackerShas = { ...syncState.trackerShas, ...adopted };
         await this.repository.saveSyncState(syncState);
 
         return {
@@ -891,6 +1009,46 @@ export class SyncCoordinator {
   }
 
   /**
+   * Creates a repository on the connected account.
+   *
+   * The user has to pick an existing repository today, which is a dead end for a
+   * first-time setup: a brand-new account has none. This closes that gap with the
+   * minimum behaviour - one repository, owned by the signed-in account, initialised
+   * with a commit so the default branch already exists for the first sync to build
+   * on. Nothing is written to it here.
+   */
+  async createRepo(name: string, isPrivate: boolean): Promise<CreateRepoResult> {
+    return this.run(async () => {
+      const auth = await this.repository.loadAuth();
+      if (auth.token === null) {
+        throw new LeetSenseiError('auth_required', 'Connect GitHub before creating a repository.');
+      }
+      const trimmed = name.trim();
+      if (sanitizeRepoPart(trimmed) === null) {
+        throw new LeetSenseiError(
+          'validation_failed',
+          `"${trimmed}" is not a valid repository name. Use letters, numbers, dots, dashes or underscores.`,
+        );
+      }
+      const created = await this.createClient(auth.token).createRepo({
+        name: trimmed,
+        isPrivate,
+        description: 'LeetCode solutions, organized by topic.',
+      });
+      // The new repository is the obvious destination, so adopt it and its default
+      // branch immediately instead of making the user pick it again.
+      const settings = await this.repository.loadSettings();
+      await this.repository.saveSettings({
+        ...settings,
+        repoOwner: created.owner,
+        repoName: created.name,
+        branch: created.defaultBranch,
+      });
+      return created;
+    });
+  }
+
+  /**
    * Verifies the chosen destination before the user is told setup is complete:
    * the repository must be reachable and writable, and the branch must exist.
    * A `not_found` here almost always means a private repository that the
@@ -921,10 +1079,11 @@ export class SyncCoordinator {
 
   async getOverview(): Promise<Overview> {
     return this.run(async () => {
-      const [settings, manifest, revisions, syncState, auth, pending] = await Promise.all([
+      const [settings, manifest, revisions, ledger, syncState, auth, pending] = await Promise.all([
         this.repository.loadSettings(),
         this.repository.loadManifest(),
         this.repository.loadRevisions(),
+        this.repository.loadSolveLedger(),
         this.repository.loadSyncState(),
         this.repository.loadAuth(),
         this.repository.loadPendingJob(),
@@ -933,6 +1092,7 @@ export class SyncCoordinator {
         settings,
         manifest: manifest.value,
         revisions: revisions.value,
+        ledger: this.requireSolveLedger(ledger),
         syncState,
         auth,
         pending,
@@ -940,6 +1100,10 @@ export class SyncCoordinator {
         version: VERSION,
       });
     });
+  }
+
+  async getSolveLedger(): Promise<SolveLedger> {
+    return this.run(async () => this.requireSolveLedger(await this.repository.loadSolveLedger()));
   }
 
   async getPendingJob(): Promise<PendingJob | null> {
@@ -1017,11 +1181,6 @@ export class SyncCoordinator {
     const summary = summarizeSchedule(Object.values(revisions.problems), this.now());
     return summary.overdue + summary.dueToday;
   }
-}
-
-function blobIdOrNothing(tree: RemoteTree, path: string): Record<string, string> | null {
-  const sha = tree.files.get(path);
-  return sha === undefined ? null : { [path]: sha };
 }
 
 function trackerShas(plan: SyncPlan): Record<string, string> {

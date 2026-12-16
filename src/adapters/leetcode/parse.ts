@@ -1,4 +1,7 @@
 import type { RawSubmission } from '../../core/model';
+import { parseAcceptanceRate } from '../../core/acceptance';
+
+export { parseAcceptanceRate };
 
 /**
  * LeetCode payload parsing.
@@ -14,6 +17,8 @@ export interface LeetCodeQuestion {
   title: string | null;
   titleSlug: string | null;
   difficulty: string | null;
+  /** LeetCode acRate, 0-100, or null when missing or invalid. */
+  acceptanceRate: number | null;
   tags: string[];
 }
 
@@ -95,6 +100,7 @@ export function parseQuestionNode(node: unknown): LeetCodeQuestion | null {
     title: asString(record.title),
     titleSlug: asString(record.titleSlug),
     difficulty: asString(record.difficulty),
+    acceptanceRate: parseAcceptanceRate(record.acRate),
     tags,
   };
   const hasAnything =
@@ -184,6 +190,7 @@ export function assembleRawSubmission(input: AssembleInput): RawSubmission {
     problemTitle: question?.title ?? null,
     titleSlug,
     difficulty: question?.difficulty ?? null,
+    acceptanceRate: question?.acceptanceRate ?? input.details?.question?.acceptanceRate ?? null,
     tags: question?.tags ?? [],
     submittedAt: input.details?.timestamp ?? null,
     url,
@@ -210,6 +217,7 @@ export function coerceRawSubmission(value: unknown): RawSubmission | null {
     problemTitle: asString(record.problemTitle),
     titleSlug: asString(record.titleSlug),
     difficulty: asString(record.difficulty),
+    acceptanceRate: parseAcceptanceRate(record.acceptanceRate),
     tags: asStringArray(record.tags),
     submittedAt: asString(record.submittedAt),
     url: asString(record.url),

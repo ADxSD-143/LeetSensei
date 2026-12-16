@@ -303,3 +303,37 @@ describe('parseScopes', () => {
     expect(parseScopes('   ')).toEqual([]);
   });
 });
+
+describe('token permission failures', () => {
+  it('reports insufficient token permission as forbidden without leaking the token', async () => {
+    const token = 'ghp_super_secret_token_value_123456';
+    const fetchImpl: typeof fetch = async () =>
+      jsonResponse({ message: 'Forbidden' }, { status: 403 });
+    let message = '';
+    try {
+      await fetchViewer(token, fetchImpl);
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    expect(message).toMatch(/permission/i);
+    expect(message).not.toContain(token);
+  });
+
+  it('reports a rate-limited account check distinctly', async () => {
+    const fetchImpl: typeof fetch = async () =>
+      jsonResponse({ message: 'rate limited' }, { status: 429 });
+    await expect(fetchViewer('tok', fetchImpl)).rejects.toMatchObject({ code: 'rate_limited' });
+  });
+
+  it('reports a server failure during verification as a network error', async () => {
+    const fetchImpl: typeof fetch = async () => jsonResponse({ message: 'down' }, { status: 503 });
+    await expect(fetchViewer('tok', fetchImpl)).rejects.toMatchObject({ code: 'network_error' });
+  });
+
+  it('never stores or returns a token when device sign-in is denied', async () => {
+    const fetchImpl: typeof fetch = async () => jsonResponse({ error: 'access_denied' });
+    const outcome = await pollDeviceOnce({ clientId: CLIENT_ID, deviceCode: 'd', fetchImpl });
+    expect(outcome).toMatchObject({ status: 'error' });
+    expect(JSON.stringify(outcome)).not.toContain('access_token');
+  });
+});

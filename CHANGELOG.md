@@ -8,27 +8,81 @@ All notable changes to this project are documented here. This project follows
 Post-1.0.0 work: the end-to-end browser run and the Firefox submission. See
 [ROADMAP.md](ROADMAP.md).
 
+### Added
+
+- **Create the destination repository from the options page.** Setup no longer dead-ends when the
+  account owns no repository yet. `POST /user/repos` creates it with `auto_init: true`, so the
+  default branch already exists for the first sync to build on, and the new repository is adopted
+  as the destination immediately. A private repository upgrades the requested scope to `repo`.
+- **Ranking System v1.0.** XP is now awarded for solving, not for reviewing: 15 XP for a first
+  Easy solve, 22 for Medium, 30 for Hard, recorded in a solve ledger with one entry per canonical
+  problem (`leetsensei:solves`). Rank, progress, difficulty counts and streaks are all derived
+  from that ledger, so no stored total can drift. 12 ranks, Ronin to Shadow Shogun at 15,000 XP.
+- **Duplicate-safe by construction.** Re-processing a submission, a second accepted submission for
+  the same problem, a sync retry or a queued replay all leave the ledger untouched. Each solve
+  stores its awarded XP; a difficulty correction updates the displayed difficulty without ever
+  reducing previously awarded XP (schema v2 migration locks in existing v1 awards).
+- **Repository creation authorization.** Creating a private repository no longer silently changes
+  the stored OAuth scope; the requested scope is persisted only after successful authorization.
+- **OAuth device-flow safety.** Cancelling or denying sign-in leaves stored authorization
+  settings untouched; invalid, expired and insufficient-permission tokens are reported clearly.
+- **API retry policy.** HTTP 422 is a terminal validation error except for a fast-forward ref
+  update conflict; 409 is conflict; 5xx/429 remain bounded retries, and non-idempotent repository
+  creation is attempted once so retries cannot create duplicates.
+- **Truncated tree safety.** Missing paths in a truncated GitHub tree are verified directly;
+  restore does too; if verification fails the sync stops with a recoverable error. Concurrent
+  writes to a target path are refused and re-run through conflict detection.
+- **Licensing transition reconciled.** Proprietary LICENSE, historical MIT notice and CLA draft
+  are preserved while local documentation work and source-available wording are kept.
+- **Solve-based streaks.** A streak day needs a _new_ unique solve; reviews, re-solves and repeated
+  submissions do not count. Streaks use local calendar days, and a manifest-seeded solve carries
+  no invented timestamp, so a migration can never fabricate one.
+- **Rank-up notice.** Shown once for a genuine threshold crossing, acknowledged through
+  `ranking/acknowledge`, and never replayed on refresh or reopening.
+- **Migration from existing installs.** The ledger seeds from the manifest's accepted-solve
+  records (difficulty kept, timestamps deliberately not invented); the notification cursor starts
+  at the seeded rank so history cannot fire a false rank-up.
+- **3D samurai dojo hero.** The banner now uses real CSS perspective with per-layer depth, a
+  spinning shuriken, a katana slash and a dojo pavilion. All CSS and original SVG, no animation
+  library, and flattened under `prefers-reduced-motion`.
+
 ### Changed
 
+- The problem cards cut a katana slash across themselves as a review is recorded.
+- `overview.progress` is now the derived ranking summary, and the `data/overview` response also
+  carries the solve ledger so the compatibility guard can still derive or diagnose.
+- The review confirmation no longer claims XP, because reviews no longer award any.
 - **The dashboard is now a "Shadow Ronin" dashboard.** A cinematic hero banner, a status panel,
   and a quest board replace the previous table-first layout. The review queue, conflicts and
   history become Objectives, Disputes and a Journal. Search, filters, all three conflict
   decisions and manual review dates are unchanged.
-- **Rank, XP and streak are derived, never stored.** A new pure module (`src/core/progress.ts`)
-  projects XP (Again 1, Hard 3, Easy 5), named ranks from Ronin to Sensei, and a streak of
-  consecutive review days from the review history LeetSensei already keeps. Nothing new is
-  persisted, so a repository restore cannot desync it, and the panel says where the number
-  comes from.
 - **Dark is the default theme.** Existing stored preferences are respected; light remains a
   full rice-paper equivalent, and both palettes now meet WCAG AA for body text (measured).
 - **New brand mark.** An original crescent-and-katana seal, as SVG, ships with the extension and
   is reused for the app icons, so the mark and the icon cannot drift apart.
 - **Motion is CSS-only and opt-out.** Pointer parallax, card tilt, a fog drift and a one-time
   entrance are all disabled under `prefers-reduced-motion` and on coarse pointers.
-- **The default theme test was updated** to expect `dark`; 17 tests were added for progression.
+- **The default theme test was updated** to expect `dark`; the ranking system is covered by its
+  own unit suite (XP rates, duplicate and difficulty-correction handling, rank boundaries,
+  progress, streaks, ledger validation and migration).
 
 ### Fixed
 
+- **Detection no longer depends on LeetCode's verdict panel.** An Accepted submission could be
+  silently ignored: the DOM verdict node was a hard gate, so when its locator did not match nothing
+  else ran — no `submissionList` call, no sync, and no log line. The panel is now a fast path only;
+  while a submit is pending the adapter polls LeetCode's own API on every interval, so a renamed or
+  re-rendered result container can no longer stop a sync. Submission-list and details failures are
+  reported as diagnostics instead of disappearing, and a click anywhere opens a short scan so a
+  label change cannot break the trigger either.
+- **First adapter integration tests.** `tests/integration/leetcode-adapter.test.ts` covers accepted
+  detection with no verdict node at all, the DOM fast path, the fresh-page no-op, non-accepted
+  statuses, a stale accepted row re-validated by `submissionDetails`, API failures surfacing, and
+  duplicate suppression. The no-verdict-node case fails against the previous implementation.
+- **`ranking/acknowledge` was routed to nothing.** It was declared in the protocol and handled in
+  the switch but missing from the background's routing set, so the dashboard's rank-up
+  acknowledgement was dropped silently and the banner replayed on every refresh. The routing set is
+  now derived from `MESSAGE_TYPES`, and `tests/unit/messages.test.ts` guards the protocol.
 - Primary buttons and the brand seal now use a deeper red for filled controls, so white label
   text reaches 5.4:1 (dark) and 8.0:1 (light) instead of 4.17:1.
 - The hero block sets an opaque background colour as well as a gradient, so its contrast no

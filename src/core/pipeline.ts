@@ -1,4 +1,4 @@
-import { toLeetSenseiError, type LeetSenseiError } from '../shared/errors';
+import { LeetSenseiError, toLeetSenseiError } from '../shared/errors';
 import { classifyFile, type FileComparison } from './conflicts';
 import { findManagedFile, type Manifest } from './manifest';
 import type { NormalizedSubmission, PlannedFile } from './model';
@@ -27,6 +27,10 @@ export interface PrepareInput {
   knownTrackerShas: ReadonlyMap<string, string>;
   /** Fetches current repository content for a path, or null when absent. */
   readRemoteContent: (path: string) => Promise<string | null>;
+  /** Optional richer reader: content plus blob id, used for truncated trees. */
+  readRemoteFile?: (path: string) => Promise<{ content: string; blobSha: string } | null>;
+  /** True when GitHub returned a truncated recursive tree. */
+  remoteTreeTruncated?: boolean;
   nowIso: string;
   fallbackCategory?: string;
   revisionIntervals?: readonly number[];
@@ -37,6 +41,8 @@ export interface PreparedSync {
   files: PlannedFile[];
   comparisons: FileComparison[];
   conflicts: FileComparison[];
+  /** Remote blob map augmented with paths verified through the contents API. */
+  remoteFiles: Map<string, string>;
 }
 
 export type PrepareOutcome =
@@ -87,11 +93,39 @@ export async function prepareSync(input: PrepareInput): Promise<PrepareOutcome> 
       ...(input.fallbackCategory === undefined ? {} : { fallbackCategory: input.fallbackCategory }),
     });
 
+    const remoteFiles = new Map(input.remoteFiles);
+    const verifiedAbsent = new Set<string>();
+    const readFile = async (
+      path: string,
+    ): Promise<{ content: string | null; blobSha: string | null }> => {
+      try {
+        if (input.readRemoteFile) {
+          const file = await input.readRemoteFile(path);
+          if (file === null) {
+            verifiedAbsent.add(path);
+            return { content: null, blobSha: null };
+          }
+          remoteFiles.set(path, file.blobSha);
+          return { content: file.content, blobSha: file.blobSha };
+        }
+        return { content: await input.readRemoteContent(path), blobSha: null };
+      } catch (cause) {
+        if (input.remoteTreeTruncated === true) {
+          throw new LeetSenseiError(
+            'remote_changed',
+            `GitHub returned a truncated file listing and "${path}" could not be verified. Nothing was written; retry later.`,
+            { retryable: true, details: { path }, cause },
+          );
+        }
+        throw cause;
+      }
+    };
+
     const existingContent = new Map<string, string>();
     for (const category of submission.categories) {
       const path = readmePath(category, submission.slug);
-      const content = await input.readRemoteContent(path);
-      if (content !== null) existingContent.set(path, content);
+      const file = await readFile(path);
+      if (file.content !== null) existingContent.set(path, file.content);
     }
 
     const content = await planContentFiles({
@@ -100,10 +134,40 @@ export async function prepareSync(input: PrepareInput): Promise<PrepareOutcome> 
       nowIso: input.nowIso,
     });
 
+    if (input.remoteTreeTruncated === true) {
+      for (const file of content.files) {
+        if (remoteFiles.has(file.path) || verifiedAbsent.has(file.path)) continue;
+        if (!input.readRemoteFile) {
+          return {
+            ok: false,
+            error: toLeetSenseiError(
+              new LeetSenseiError(
+                'remote_changed',
+                `GitHub returned a truncated file listing and cannot confirm whether "${file.path}" already exists. Nothing was written; retry later.`,
+                { retryable: true, details: { path: file.path } },
+              ),
+            ),
+          };
+        }
+        try {
+          await readFile(file.path);
+        } catch (cause) {
+          return {
+            ok: false,
+            error: new LeetSenseiError(
+              'remote_changed',
+              `GitHub returned a truncated file listing and "${file.path}" could not be verified. Nothing was written; retry later.`,
+              { retryable: true, details: { path: file.path }, cause },
+            ),
+          };
+        }
+      }
+    }
+
     const comparisons = classifyPlannedFiles({
       files: content.files,
       manifest: input.manifest,
-      remoteFiles: input.remoteFiles,
+      remoteFiles,
       knownTrackerShas: input.knownTrackerShas,
       knownContent: existingContent,
     });
@@ -115,6 +179,7 @@ export async function prepareSync(input: PrepareInput): Promise<PrepareOutcome> 
         files: content.files,
         comparisons,
         conflicts: comparisons.filter((comparison) => comparison.requiresDecision),
+        remoteFiles,
       },
     };
   } catch (error) {

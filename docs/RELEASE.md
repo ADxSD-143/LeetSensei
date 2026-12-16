@@ -32,6 +32,11 @@ Related: [STORE_LISTING.md](STORE_LISTING.md) (listing copy), [PRIVACY.md](../PR
    export LEETSENSEI_GITHUB_CLIENT_ID=Iv1.xxxxxxxxxxxx
    ```
 
+   For repository CI builds, add it in **Settings → Secrets and variables → Actions →
+   Variables** as `LEETSENSEI_GITHUB_CLIENT_ID`. It is a public identifier, not a secret; the
+   workflow injects it into Chrome and Firefox artifacts so users can sign in without creating
+   their own token.
+
 ## 1. Pre-flight (every release)
 
 ```bash
@@ -58,12 +63,14 @@ never regress.
 npm run release
 ```
 
-This runs the full verification, builds **chrome only** with the release flag (which requires
-the client id and disables the personal-access-token path), archives `dist/chrome.zip`, and
-re-runs the output check. Expect a line like:
+This runs the full verification, builds **both Chrome and Firefox** with the release flag
+(which requires the client id and disables the personal-access-token path), archives
+`dist/chrome.zip` and `dist/firefox.zip`, and verifies both output directories and archives.
+Expect lines like:
 
 ```text
-[chrome] packaged dist\chrome.zip (17 entries, 49 KB)
+[chrome] packaged dist\chrome.zip (31 entries, 87 KB)
+[firefox] packaged dist\firefox.zip (31 entries, 87 KB)
 ```
 
 The archive is written by `scripts/zip.mjs`, a small dependency-free writer, rather than the
@@ -81,9 +88,14 @@ unzip -l dist/chrome.zip            # macOS / Linux
 # Expand-Archive -Path dist/chrome.zip -DestinationPath .\zipcheck   # Windows
 ```
 
-Expected entries, all at the archive root except `icons/`: `manifest.json`, `background.js`,
-`content.js`, `popup.html/js/css`, `dashboard.html/js/css`, `options.html/js/css`,
-`theme.css`, `icons/icon-16|32|48|128.png`. There must be no `.ts`, `.map` or `node_modules`.
+Expected entries, all at the archive root except `icons/` and `art/`: `manifest.json`,
+`background.js`, `content.js`, `popup.html/js/css`, `dashboard.html/js/css`,
+`options.html/js/css`, `theme.css`, `icons/icon-16|32|48|128.png`, and the SVG artwork under
+`art/`. There must be no `.ts`, `.map` or `node_modules`.
+
+The release build must also contain the configured public OAuth client id and must not render
+the development personal-access-token path; `scripts/verify-dist.mjs --release --zips` checks
+both the directory and archive contents.
 
 Manual sanity check (2 minutes):
 

@@ -3,7 +3,7 @@ import type { ReviewRating } from '../core/model';
 import type { DueState } from '../core/schedule';
 import type { RevisionStore } from '../core/revisions';
 import type { PendingJob } from '../storage/repository';
-import { RANKS, XP_BY_RATING } from '../core/progress';
+import { RANKS, SOLVE_XP, type RankingSummary } from '../core/ranking';
 import { enemyFor } from './enemies';
 import { errorMessage, openPage, send } from '../ui/api';
 import { readOverviewResponse } from '../ui/overview-guard';
@@ -26,9 +26,8 @@ import {
  * Dashboard: the quest board.
  *
  * Everything is driven by real state from `data/overview` — problems, review
- * history, conflicts and sync status. Rank and XP are derived from the recorded
- * review events (`overview.progress`), never stored separately, so they can
- * never drift from the data. All text is set as text content.
+ * history, conflicts and sync status. Rank and XP are derived from the solve
+ * ledger, so nothing can drift from the data. All text is set as text content.
  */
 
 type TabId = 'problems' | 'reviews' | 'conflicts' | 'history';
@@ -139,6 +138,40 @@ function ratioValue(ratio: number): string {
   return String(Math.max(0, Math.min(1, ratio)));
 }
 
+/** Emblem tier by rank position, so the badge is rank-specific but restrained. */
+const RANK_TIERS = [
+  'iron',
+  'iron',
+  'bronze',
+  'bronze',
+  'gold',
+  'gold',
+  'crimson',
+  'crimson',
+  'mythic',
+  'mythic',
+  'mythic',
+  'mythic',
+] as const;
+
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'] as const;
+
+function rankEmblem(progress: RankingSummary): HTMLElement {
+  const tier = RANK_TIERS[progress.rankIndex] ?? 'iron';
+  return el('span', {
+    className: `ls-rank-emblem ls-rank-emblem--${tier}`,
+    attrs: {
+      role: 'img',
+      'aria-label': `${progress.rank}, rank ${progress.level} of ${RANKS.length}`,
+    },
+    text: ROMAN[progress.rankIndex] ?? String(progress.level),
+  });
+}
+
+function formatXp(value: number): string {
+  return value.toLocaleString();
+}
+
 function difficultySeal(difficulty: string): HTMLElement {
   return el('span', {
     className: `ls-seal ${DIFFICULTY_SEAL[difficulty] ?? 'ls-seal--unknown'}`,
@@ -238,7 +271,7 @@ function heroArt(): HTMLElement {
       attrs: { src: `art/${file}`, alt: '', 'aria-hidden': 'true', decoding: 'async' },
     });
 
-  // DOM order is paint order: texture, moon, ridges, mid-fog, temple, ronin, fore-fog.
+  // DOM order is paint order: texture, moon, ridges, dojo, mid-fog, temple, ronin, fore-fog.
   return el('div', {
     className: 'ls-hero__art',
     attrs: { 'aria-hidden': 'true' },
@@ -246,6 +279,7 @@ function heroArt(): HTMLElement {
       layer('ink-texture.svg', 'ls-hero__layer--texture'),
       layer('hero-moon.svg', 'ls-hero__layer--moon'),
       layer('hero-ridges.svg', 'ls-hero__layer--ridges'),
+      layer('hero-dojo.svg', 'ls-hero__layer--dojo'),
       layer('hero-fog.svg', 'ls-hero__layer--fog-mid'),
       layer('hero-temple.svg', 'ls-hero__layer--temple'),
       layer('hero-ronin.svg', 'ls-hero__layer--ronin'),
@@ -292,10 +326,16 @@ function hero(overview: Overview): HTMLElement {
       motesLayer(),
       el('div', { className: 'ls-hero__moonlight', attrs: { 'aria-hidden': 'true' } }),
       el('div', {
+        className: 'ls-hero__shuriken',
+        attrs: { 'aria-hidden': 'true' },
+        children: [el('img', { attrs: { src: 'art/shuriken.svg', alt: '', decoding: 'async' } })],
+      }),
+      el('div', {
         className: 'ls-hero__glint',
         attrs: { 'aria-hidden': 'true' },
         children: [el('div', { className: 'ls-hero__glint-shimmer' })],
       }),
+      el('div', { className: 'ls-hero__slash', attrs: { 'aria-hidden': 'true' } }),
       el('div', {
         className: 'ls-hero__content',
         children: [
@@ -367,7 +407,7 @@ function rankModal(currentRank: string): HTMLElement {
     const nextRank = RANKS[i + 1];
     const thresholdText = nextRank
       ? `${r.minXp} – ${nextRank.minXp - 1} XP`
-      : `${r.minXp}+ XP (Mastery)`;
+      : `${r.minXp}+ XP (MAX)`;
 
     return el('div', {
       className: `ls-rank-ladder__row${isCurrent ? ' ls-rank-ladder__row--active' : ''}`,
@@ -407,14 +447,17 @@ function rankModal(currentRank: string): HTMLElement {
         children: [
           el('p', {
             className: 'ls-small ls-muted',
-            text: 'XP is earned by recording spaced-repetition reviews in your local study journal. Progression is deterministic, local, and recomputed directly from your review history.',
+            text: 'XP is earned once per problem, on your first reliably detected accepted solve of it. Reviews, re-solves and syncing award nothing. Rank and progress are recomputed from your solve ledger, so they cannot drift.',
           }),
           el('div', {
             className: 'ls-xp-rates',
             children: [
-              el('div', { className: 'ls-xp-pill', text: '易 Easy Review: +5 XP' }),
-              el('div', { className: 'ls-xp-pill', text: '難 Hard Review: +3 XP' }),
-              el('div', { className: 'ls-xp-pill', text: '再 Again: +1 XP' }),
+              el('div', { className: 'ls-xp-pill', text: `易 Easy solve: +${SOLVE_XP.Easy} XP` }),
+              el('div', {
+                className: 'ls-xp-pill',
+                text: `中 Medium solve: +${SOLVE_XP.Medium} XP`,
+              }),
+              el('div', { className: 'ls-xp-pill', text: `難 Hard solve: +${SOLVE_XP.Hard} XP` }),
             ],
           }),
           el('div', {
@@ -443,13 +486,24 @@ function statusPanel(overview: Overview): HTMLElement {
 
   const ring = el('div', {
     className: 'ls-level-ring',
-    attrs: { role: 'img', 'aria-label': `Level ${progress.level}, rank ${progress.rank}` },
+    attrs: {
+      role: 'img',
+      'aria-label': progress.maxRank
+        ? `${progress.rank}: maximum rank reached`
+        : `${progress.rank}: ${progress.progressPercent}% of the way to ${progress.nextRank ?? ''}`,
+    },
     children: [
       el('div', {
         className: 'ls-level-ring__inner',
         children: [
-          el('span', { className: 'ls-level-ring__value', text: String(progress.level) }),
-          el('span', { className: 'ls-level-ring__cap', text: 'rank' }),
+          el('span', {
+            className: `ls-level-ring__value${progress.maxRank ? ' ls-level-ring__value--max' : ''}`,
+            text: progress.maxRank ? 'MAX' : `${progress.progressPercent}%`,
+          }),
+          el('span', {
+            className: 'ls-level-ring__cap',
+            text: progress.maxRank ? 'rank' : 'to next',
+          }),
         ],
       }),
     ],
@@ -463,18 +517,19 @@ function statusPanel(overview: Overview): HTMLElement {
     className: 'ls-meter',
     attrs: {
       role: 'progressbar',
-      'aria-label': 'Rank progress',
+      'aria-label': progress.maxRank
+        ? 'Maximum rank reached'
+        : `Progress from ${progress.rank} to ${progress.nextRank ?? ''}`,
       'aria-valuemin': '0',
-      'aria-valuemax': String(Math.max(1, progress.rankSpan)),
-      'aria-valuenow': String(progress.rankXp),
+      'aria-valuemax': '100',
+      'aria-valuenow': String(progress.progressPercent),
     },
     children: [fill],
   });
 
-  const rankLine =
-    progress.nextRank === null
-      ? `${progress.xp} XP · highest rank reached`
-      : `${progress.rankXp} / ${progress.rankSpan} XP · ${progress.xpToNextRank} to ${progress.nextRank}`;
+  const xpLine = progress.maxRank
+    ? `${formatXp(progress.xp)} XP · MAX RANK`
+    : `${formatXp(progress.xp)} XP · ${formatXp(progress.xpToNextRank)} to ${progress.nextRank} (${formatXp(progress.nextRankXp)})`;
 
   const stat = (value: string, label: string): HTMLElement =>
     el('div', {
@@ -505,10 +560,41 @@ function statusPanel(overview: Overview): HTMLElement {
     .filter((entry): entry is string => entry !== null)
     .join(' · ');
 
+  // Best streak only appears when the ledger actually holds dated solves.
+  const bestStreak = progress.bestStreakDays;
+
+  const solveSplit = el('div', {
+    className: 'ls-solve-split',
+    attrs: { 'aria-label': 'Unique solves by difficulty' },
+    children: [
+      el('span', {
+        className: 'ls-solve-split__item ls-solve-split__item--easy',
+        text: `易 Easy ${progress.byDifficulty.Easy}`,
+      }),
+      el('span', {
+        className: 'ls-solve-split__item ls-solve-split__item--medium',
+        text: `中 Medium ${progress.byDifficulty.Medium}`,
+      }),
+      el('span', {
+        className: 'ls-solve-split__item ls-solve-split__item--hard',
+        text: `難 Hard ${progress.byDifficulty.Hard}`,
+      }),
+      progress.byDifficulty.Unknown > 0
+        ? el('span', {
+            className: 'ls-solve-split__item ls-solve-split__item--unknown',
+            text: `? Unknown ${progress.byDifficulty.Unknown}`,
+          })
+        : null,
+    ],
+  });
+
+  const rankUp = overview.rankUp === null ? null : rankUpNotice(overview.rankUp);
+
   return el('section', {
     className: 'ls-card ls-reveal ls-stack',
-    attrs: { 'aria-label': 'Status' },
+    attrs: { 'aria-label': 'Rank' },
     children: [
+      rankUp,
       el('div', {
         className: 'ls-status',
         children: [
@@ -523,10 +609,11 @@ function statusPanel(overview: Overview): HTMLElement {
                     className: 'ls-row ls-row--align-center',
                     children: [
                       el('span', { className: 'ls-level__rank', text: progress.rank }),
+                      rankEmblem(progress),
                       aboutRankBtn,
                     ],
                   }),
-                  el('span', { className: 'ls-level__next', text: rankLine }),
+                  el('span', { className: 'ls-level__next', text: xpLine }),
                 ],
               }),
             ],
@@ -535,19 +622,36 @@ function statusPanel(overview: Overview): HTMLElement {
             className: 'ls-stats',
             children: [
               stat(`${progress.streakDays}`, 'day streak'),
-              stat(`${progress.reviews}`, 'reviews'),
-              stat(`${overview.problems.length}`, 'quests'),
+              bestStreak === null ? null : stat(`${bestStreak}`, 'best streak'),
+              stat(`${progress.solves}`, 'solved'),
               stat(`${dueNow}`, 'due now'),
             ],
           }),
         ],
       }),
       meter,
+      solveSplit,
       el('p', {
         className: 'ls-small ls-muted',
-        text: `Rank is calculated from your ${progress.reviews} recorded review${progress.reviews === 1 ? '' : 's'}; nothing extra is stored.`,
+        text: `First accepted solve: ${SOLVE_XP.Easy} XP Easy, ${SOLVE_XP.Medium} XP Medium, ${SOLVE_XP.Hard} XP Hard. Reviews and re-solves award none. Rank is derived from your ${progress.solves} recorded solve${progress.solves === 1 ? '' : 's'}.`,
       }),
       el('p', { className: 'ls-small ls-muted', text: syncLine }),
+    ],
+  });
+}
+
+/** A one-shot banner for a genuine rank transition. */
+function rankUpNotice(rankUp: { from: string; to: string }): HTMLElement {
+  return el('div', {
+    className: 'ls-rankup',
+    attrs: { role: 'status' },
+    children: [
+      el('span', { className: 'ls-rankup__label', text: '階級昇進 · RANK UP' }),
+      el('strong', { className: 'ls-rankup__title', text: `${rankUp.from} → ${rankUp.to}` }),
+      el('span', {
+        className: 'ls-small ls-muted',
+        text: 'You crossed into a new rank. Keep going.',
+      }),
     ],
   });
 }
@@ -559,7 +663,7 @@ function rateQuest(card: HTMLElement, problemId: string, rating: ReviewRating): 
   // waits only long enough for it to land (skipped entirely when motion is off).
   const quiet = reducedMotion();
   card.classList.add('is-completing');
-  setFlash(`${problemId} rated ${rating} · +${XP_BY_RATING[rating]} XP`);
+  setFlash(`${problemId} rated ${rating} · review recorded`);
   void run(async () => {
     await send({ type: 'revision/review', payload: { problemId, rating } });
     if (!quiet) await delay(240);
@@ -577,7 +681,11 @@ function questCard(problem: ProblemSummary): HTMLElement {
           ? ' ls-quest--upcoming'
           : '';
 
-  const enemy = enemyFor({ difficulty: problem.difficulty, officialTags: problem.officialTags });
+  const enemy = enemyFor({
+    difficulty: problem.difficulty,
+    officialTags: problem.officialTags,
+    acceptanceRate: problem.acceptanceRate,
+  });
   const card = el('article', {
     className: `ls-quest ls-paper ls-tilt ls-quest--${enemy.tier}${modifier}`,
   });
@@ -608,35 +716,37 @@ function questCard(problem: ProblemSummary): HTMLElement {
     );
   }
 
+  const enemyTextChildren: (Node | null)[] = [
+    el('span', {
+      className: 'ls-enemy__name',
+      text: `${enemy.tierLabel} · ${enemy.name}`,
+    }),
+  ];
+  if (enemy.toughness !== null) {
+    const fill = el('span', { className: 'ls-toughness__fill' });
+    fill.style.setProperty('--toughness', String(enemy.toughness));
+    enemyTextChildren.push(
+      el('span', {
+        className: 'ls-toughness',
+        attrs: { 'aria-label': `Toughness ${enemy.toughness} percent` },
+        children: [
+          el('span', { text: 'TOUGHNESS' }),
+          el('span', { className: 'ls-toughness__bar', children: [fill] }),
+          el('span', { text: `${enemy.toughness}%` }),
+        ],
+      }),
+    );
+  }
   const enemyRow = el('div', {
     className: 'ls-enemy',
     attrs: { 'aria-label': `${enemy.tierLabel}: ${enemy.name}` },
     children: [
-      el('span', { className: 'ls-enemy__emblem', text: enemy.kanji, attrs: { 'aria-hidden': 'true' } }),
       el('span', {
-        className: 'ls-enemy__text',
-        children: [
-          el('span', { className: 'ls-enemy__name', text: `${enemy.tierLabel} · ${enemy.name}` }),
-          ...(enemy.toughness === null ? [] : [
-            (() => {
-              const toughness = el('span', {
-                className: 'ls-toughness',
-                attrs: { 'aria-label': `Toughness ${enemy.toughness} percent` },
-                children: [
-                  el('span', { text: 'TOUGHNESS' }),
-                  el('span', {
-                    className: 'ls-toughness__bar',
-                    children: [el('span', { className: 'ls-toughness__fill' })],
-                  }),
-                  el('span', { text: `${enemy.toughness}%` }),
-                ],
-              });
-              toughness.querySelector<HTMLElement>('.ls-toughness__fill')?.style.setProperty('--toughness', String(enemy.toughness));
-              return toughness;
-            })(),
-          ]),
-        ],
+        className: 'ls-enemy__emblem',
+        text: enemy.kanji,
+        attrs: { 'aria-hidden': 'true' },
       }),
+      el('span', { className: 'ls-enemy__text', children: enemyTextChildren }),
     ],
   });
 
@@ -813,7 +923,7 @@ function reviewRow(row: RevisionRow): HTMLElement {
       () => {
         const quiet = reducedMotion();
         btn.closest('li')?.classList.add('is-completing');
-        setFlash(`${row.title} rated ${rating} · +${XP_BY_RATING[rating]} XP`);
+        setFlash(`${row.title} rated ${rating} · review recorded`);
         void run(async () => {
           await send({ type: 'revision/review', payload: { problemId: row.problemId, rating } });
           if (!quiet) await delay(240);
@@ -912,7 +1022,7 @@ function reviewQueue(overview: Overview): HTMLElement {
           group.rows.length === 0
             ? el('div', { className: 'ls-small ls-muted', text: 'Nothing here.' })
             : el('ul', {
-                className: 'ls-list ls-paper-tokens',
+                className: 'ls-list',
                 children: group.rows.map((row) => reviewRow(row)),
               }),
         ],
@@ -953,7 +1063,7 @@ function conflictsPanel(pending: PendingJob | null): HTMLElement {
     });
   }
 
-  const list = el('ul', { className: 'ls-list ls-paper-tokens' });
+  const list = el('ul', { className: 'ls-list' });
   for (const conflict of pending.conflicts) {
     const actions = el('div', { className: 'ls-actions' });
     for (const [decision, label, variant] of [
@@ -1056,7 +1166,7 @@ function journalPanel(revisions: RevisionStore, overview: Overview): HTMLElement
   events.sort((left, right) => (left.at > right.at ? -1 : 1));
 
   return el('div', {
-    className: 'ls-journal ls-paper',
+    className: 'ls-journal',
     children: events.slice(0, 200).map((event) =>
       el('div', {
         className: 'ls-journal__row',
@@ -1147,6 +1257,8 @@ function wireTilt(cards: readonly HTMLElement[]): void {
       frame = 0;
       card.style.setProperty('--tilt-x', tiltX.toFixed(2));
       card.style.setProperty('--tilt-y', tiltY.toFixed(2));
+      // Lift the card toward the viewer while the pointer is over it.
+      card.style.setProperty('--lift', tiltX !== 0 || tiltY !== 0 ? '12' : '0');
     };
 
     const schedule = (): void => {
@@ -1268,7 +1380,7 @@ function render(
 
   const staleNote = staleProducer
     ? note(
-        'This dashboard is newer than the running extension background, so rank, XP and streak were recomputed from your local review history. Reload LeetSensei in the extensions page to finish updating.',
+        'This dashboard is newer than the running extension background, so rank, XP and streak were recomputed from your local solve ledger. Reload LeetSensei in the extensions page to finish updating.',
         'warn',
       )
     : null;
@@ -1277,6 +1389,12 @@ function render(
   if (orphanNote !== null) app.append(orphanNote);
   if (staleNote !== null) app.append(staleNote);
   app.append(tabs, panel);
+
+  // A real transition is acknowledged once it has been shown, so it can never be
+  // replayed by a refresh, another tab, or opening the dashboard again.
+  if (overview.rankUp !== null) {
+    void send({ type: 'ranking/acknowledge' }).catch(() => undefined);
+  }
 
   wireHeroMotion(heroSection);
   wireTilt([...panel.querySelectorAll<HTMLElement>('.ls-quest')]);

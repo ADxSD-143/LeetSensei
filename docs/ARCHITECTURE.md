@@ -169,28 +169,44 @@ The state lives locally as the primary copy and is mirrored to
 Both manifests are produced by one function, `src/manifest/build-manifest.ts`, which is also
 unit-tested (permissions, CSP, background shape, no `<all_urls>`).
 
-## Progress and presentation
+## Ranking and presentation
 
 The dashboard, popup and options page are presentation layers over one message,
 `data/overview`. They hold no state of their own beyond view filters.
 
-Progression is a **projection, never a store**. `src/core/progress.ts` derives XP, a named rank
-and a review streak from the review history that already exists in the revision store:
+Progression is a **projection of a solve ledger, never a stored total**. `src/core/ranking.ts`
+derives everything from one record per canonical problem, keyed by the problem id the manifest
+and revision store already use:
 
-| Value  | Derivation                                                                     |
-| ------ | ------------------------------------------------------------------------------ |
-| XP     | Sum over recorded reviews: `again` 1, `hard` 3, `easy` 5                       |
-| Rank   | Cumulative XP thresholds, Ronin → Ashigaru → Bushi → Samurai → Kenshi → Sensei |
-| Streak | Consecutive local days with at least one review, ending today or yesterday     |
+| Value       | Derivation                                                                      |
+| ----------- | ------------------------------------------------------------------------------- |
+| Solve XP    | 15 / 22 / 30 for an Easy / Medium / Hard solve; an unknown difficulty earns 0   |
+| Lifetime XP | Sum of the ledger's XP contributions (integers only)                            |
+| Rank        | Highest threshold reached: Ronin 0 → Ashigaru 50 → … → Shadow Shogun 15,000     |
+| Progress    | `(xp − currentThreshold) / (nextThreshold − currentThreshold)`, clamped 0–100%  |
+| Streak      | Consecutive local days with at least one _new_ solve, ending today or yesterday |
+| Best streak | Longest recorded run; `null` when no dated solve exists, so nothing is invented |
 
-Because it is computed, a repository restore can never leave a stale counter behind, and the UI
-states where the number comes from. The module is pure and unit tested (boundaries, empty
-history, streak gaps, timezone-safe local days).
+LeetCode's `questionData` query asks for `acRate`, which is parsed as a percentage (0–100) by the pure `core/acceptance.ts` helper. Missing, NaN, Infinity, negative, over-100 and non-numeric values become `null`; nothing is invented. The value flows through question parsing, raw submission assembly, normalization, manifest records and problem summaries. Manifest records keep the field optional for legacy compatibility: manifests without it validate with `acceptanceRate: null`, and later submissions that omit the rate preserve an existing valid value. Enemy tier selection uses the rate when valid and falls back to difficulty otherwise. The metadata never changes Accepted-only detection, XP/rank/streak, revision scheduling or GitHub sync eligibility.
 
-Presentation assets are original SVG in `src/ui/art/` (logo family and the four hero layers),
-copied into each build by `scripts/build.mjs`. `verify:dist` fails if a stylesheet references a
-missing asset. All motion is CSS transforms and opacity, guarded by `prefers-reduced-motion` and
-disabled on coarse pointers; no animation library is bundled and no web font is downloaded.
+Only an accepted solve creates a record: reviewing, re-solving, opening a problem or syncing one
+never does. `recordSolve` is idempotent per problem id, so re-processing a submission, retrying a
+sync or detecting the same solve twice changes nothing. Each record stores the XP it was awarded;
+a later difficulty correction may update the displayed classification but never reduces lifetime
+XP (the ledger is immutable, schema v2; v1 ledgers migrate by locking in the XP their recorded
+difficulty had already earned). The solve timestamp is never reset.
+
+Migration seeds the ledger from the manifest — LeetSensei's own record of accepted, synced solves.
+The manifest's `updatedAt` is a sync time, not a solve time, so those records are stored as
+"solved, date unknown": they count for XP and difficulty but never fabricate a streak day, and the
+notification cursor starts at the seeded rank so history cannot fire a rank-up banner.
+
+Presentation assets are original SVG in `src/ui/art/`, copied into each build by
+`scripts/build.mjs`. `verify:dist` fails if a stylesheet references a missing asset. The hero uses
+real CSS perspective with per-layer `translateZ` depth, a spinning shuriken and a katana slash, and
+a problem card cuts a katana slash across itself as it is rated. All motion is CSS transforms and
+opacity, guarded by `prefers-reduced-motion` and disabled on coarse pointers; no animation library
+is bundled and no web font is downloaded.
 
 ## Testing strategy
 
@@ -205,6 +221,8 @@ disabled on coarse pointers; no animation library is bundled and no web font is 
 
 - Verdict detection needs a real page; it is not covered by an automated browser test.
 - `getRemoteTree` uses GitHub's recursive tree endpoint, which truncates very large
-  repositories. Truncation is reported and makes conflict detection conservative (unknown
-  paths are treated as existing).
+  repositories. When `truncated` is true, any planned path missing from the partial tree is
+  verified directly through the contents API before conflict classification; if verification is
+  impossible the sync stops with a recoverable `remote_changed` error rather than guessing.
+  Restore also verifies tracker files directly instead of treating a missing entry as absent.
 - The device flow needs a client id baked in at build time.

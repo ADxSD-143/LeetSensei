@@ -6,7 +6,7 @@ Built with zero runtime dependencies, no telemetry, and no required paid service
 
 > **Status: early MVP, working and tested, not yet published to any browser store.**
 > The sync engine, revision tracker, conflict handling and GitHub integration are
-> implemented and covered by 440 automated tests. See
+> implemented and covered by 592 automated tests. See
 > [Feature status](#feature-status) for exactly what is verified and what is not.
 
 ## What it does
@@ -14,7 +14,6 @@ Built with zero runtime dependencies, no telemetry, and no required paid service
 1. You solve a problem on LeetCode and it is judged **Accepted**.
 2. LeetSensei reads the submission (source code, language, problem id, title, difficulty and official topic tags).
 3. It writes the solution into your own GitHub repository, once per applicable topic:
-4. making few changes again
 
 ```text
 your-solutions-repo/
@@ -35,32 +34,34 @@ your-solutions-repo/
    interval ladder and your own Easy / Hard / Again self-assessment.
 
 Only Accepted submissions are ever uploaded. Wrong Answer, Runtime Error, Time Limit
-Exceeded, Compilation Error and Pending results are ignored by design, and the check
-happens twice: once against the page verdict and again against the submission record.
+Exceeded, Compilation Error and Pending results are ignored by design. The LeetCode
+submission API is authoritative, and both the submission list and submission details are
+checked; the DOM verdict is only a trigger and never overrides the API.
 
 ## Feature status
 
-| Area                                     | Status                   | Notes                                                                                                                                                    |
-| ---------------------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Accepted-only gate                       | **Implemented, tested**  | Single validator; every non-Accepted status has a test                                                                                                   |
-| Language coverage                        | **Implemented, tested**  | ~40 LeetCode languages; unknown languages are reported, never guessed                                                                                    |
-| Topic-tag → folder mapping               | **Implemented, tested**  | `Hash Table` → `Hash-Table`, Unicode-safe, collision-safe, reserved-name-safe                                                                            |
-| Problem README                           | **Implemented, tested**  | Pre-filled template; your approach, complexity and notes survive every sync                                                                              |
-| Multi-language solutions                 | **Implemented, tested**  | One file per language, accumulated across submissions                                                                                                    |
-| Manifest + hashing                       | **Implemented, tested**  | Versioned schema with migration, per-file sha256 and Git blob ids                                                                                        |
-| Conflict protection                      | **Implemented, tested**  | Replace / Save version / Cancel; compare-by-blob-id before writing                                                                                       |
-| Grouped commits                          | **Implemented, tested**  | One submission → one commit via the Git data API; never `force`                                                                                          |
-| Idempotent retries                       | **Implemented, tested**  | Content-addressed blobs; a repeated event creates no duplicate files                                                                                     |
-| Rate limits / offline / expiry           | **Implemented, tested**  | Bounded backoff, `retry-after`, retryable vs terminal error taxonomy                                                                                     |
-| Revision scheduler                       | **Implemented, tested**  | Ladder 1/3/7/14/30 days; Easy advances, Hard holds, Again resets                                                                                         |
-| Revision backup + restore                | **Implemented, tested**  | Backed up to `.leetcode-tracker/revisions.json`, restorable on a new device                                                                              |
-| First-run onboarding                     | **Verified in Chromium** | Three steps (connect → choose repository → ready), auto-polling sign-in, no scope question, no token field; a release build renders zero password inputs |
-| Popup / dashboard / options              | **Verified in Chromium** | All three pages load, render and talk to the background worker with no console errors                                                                    |
-| LeetCode GraphQL queries                 | **Live-verified**        | Confirmed against `leetcode.com/graphql`, from a plain client and from a real browser page                                                               |
-| LeetCode submit button + page structure  | **Live-verified**        | The real control is `data-e2e-locator="console-submit-button"`, and no verdict node exists before a submission                                           |
-| LeetCode verdict node after a submission | **Not live-verified**    | It only exists after submitting, which needs an account. Mitigated by scanning every `data-e2e-locator` node                                             |
-| End-to-end sync in a browser             | **Not yet performed**    | Needs a GitHub account and an accepted submission; the procedure is in [docs/TESTING.md](docs/TESTING.md)                                                |
-| Browser-store publication                | **Chrome: prepared**     | 1.0.0 build, listing copy and 1280×800 screenshots ready; needs the maintainer's accounts and review                                                     |
+| Area                                     | Status                   | Notes                                                                                                                                                             |
+| ---------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Accepted-only gate                       | **Implemented, tested**  | Single validator; every non-Accepted status has a test                                                                                                            |
+| Language coverage                        | **Implemented, tested**  | ~40 LeetCode languages; unknown languages are reported, never guessed                                                                                             |
+| Topic-tag → folder mapping               | **Implemented, tested**  | `Hash Table` → `Hash-Table`, Unicode-safe, collision-safe, reserved-name-safe                                                                                     |
+| Problem README                           | **Implemented, tested**  | Pre-filled template; your approach, complexity and notes survive every sync                                                                                       |
+| Multi-language solutions                 | **Implemented, tested**  | One file per language, accumulated across submissions                                                                                                             |
+| Manifest + hashing                       | **Implemented, tested**  | Versioned schema with migration, per-file sha256 and Git blob ids                                                                                                 |
+| Conflict protection                      | **Implemented, tested**  | Replace / Save version / Cancel; compare-by-blob-id before writing                                                                                                |
+| Grouped commits                          | **Implemented, tested**  | One submission → one commit via the Git data API; never `force`                                                                                                   |
+| Idempotent retries                       | **Implemented, tested**  | Content-addressed blobs; a repeated event creates no duplicate files                                                                                              |
+| Rate limits / offline / expiry           | **Implemented, tested**  | Bounded backoff, `retry-after`, retryable vs terminal error taxonomy                                                                                              |
+| Revision scheduler                       | **Implemented, tested**  | Ladder 1/3/7/14/30 days; Easy advances, Hard holds, Again resets                                                                                                  |
+| Revision backup + restore                | **Implemented, tested**  | Backed up to `.leetcode-tracker/revisions.json`, restorable on a new device                                                                                       |
+| Ranking (XP / rank / streak)             | **Implemented, tested**  | 15/22/30 XP per first Easy/Medium/Hard solve, 12 ranks to 15,000 XP, solve-based streaks; one ledger record per canonical problem, so retries cannot double-award |
+| First-run onboarding                     | **Verified in Chromium** | Three-step flow; OAuth-enabled builds offer device sign-in, while unconfigured source builds show a fine-grained token field; release builds remove token entry   |
+| Popup / dashboard / options              | **Verified in Chromium** | All three pages load, render and talk to the background worker with no console errors                                                                             |
+| LeetCode GraphQL queries                 | **Live-verified**        | Confirmed against `leetcode.com/graphql`, from a plain client and from a real browser page                                                                        |
+| LeetCode submit button + page structure  | **Live-verified**        | The real control is `data-e2e-locator="console-submit-button"`, and no verdict node exists before a submission                                                    |
+| LeetCode verdict node after a submission | **Not live-verified**    | It only exists after submitting, which needs an account. Mitigated by scanning every `data-e2e-locator` node                                                      |
+| End-to-end sync in a browser             | **Not yet performed**    | Needs a GitHub account and an accepted submission; the procedure is in [docs/TESTING.md](docs/TESTING.md)                                                         |
+| Browser-store publication                | **Chrome: prepared**     | 1.0.0 build, listing copy and 1280×800 screenshots ready; needs the maintainer's accounts and review                                                              |
 
 ## Screenshots
 
@@ -87,10 +88,19 @@ regenerating them: [docs/screenshots/README.md](docs/screenshots/README.md).
 
 LeetSensei is source-available but proprietary; it is not an open-source project. The repository is public so users can inspect the project and install it while official browser-store distribution is being prepared. Personal, non-commercial installation and use of an unmodified copy are permitted under [LICENSE](LICENSE). Redistribution, modification and commercial use require separate written permission, except for rights already granted under the historical MIT licence described below.
 
-
 > **Chrome Web Store:** 1.0.0 is being prepared for submission. This section will link to the
 > listing once it is approved. Until then, install from source below — it is the same build
 > reviewers will see.
+
+### Quick install from the repository build
+
+If the repository's **Actions** tab has a recent successful **Verify** run, download its
+`leetsensei-chrome-<version>` or `leetsensei-firefox-<version>` artifact and extract it. In
+Chrome/Brave, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**,
+and choose the extracted `chrome` folder. In Firefox, open
+`about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on…**, and select
+`firefox/manifest.json`. This skips installing Node.js and building locally. CI artifacts
+are retained for 90 days; if one is unavailable, use the source steps below.
 
 ### From source (personal installation)
 
@@ -102,6 +112,15 @@ npm run build          # or: npm run build:chrome / npm run build:firefox
 ```
 
 This produces `dist/chrome/` and `dist/firefox/`.
+
+**GitHub sign-in note:** the source repository does not contain the maintainer's public GitHub
+OAuth client ID. A normal `npm run build` therefore offers a fine-grained personal access token
+on the first setup screen. Create a token limited to your solutions repository with **Contents:
+Read and write**. To get the one-time-code sign-in flow, the maintainer must register a GitHub
+OAuth App with Device Flow enabled and set the repository Actions variable
+`LEETSENSEI_GITHUB_CLIENT_ID`; CI builds then include its public client ID. For local builds, set
+the same environment variable. The client ID is public; never put a client secret in the
+extension.
 
 ### Chrome / Brave / Edge (developer install)
 
@@ -119,19 +138,24 @@ This produces `dist/chrome/` and `dist/firefox/`.
 
 ## First-time setup
 
-Three steps, and no token to create:
+Three steps. Builds made with the maintainer's OAuth client ID use one-time GitHub sign-in. An
+unconfigured source build asks for a fine-grained GitHub token instead; the first setup screen
+links to GitHub and explains the required repository permission.
 
-1. **Connect GitHub.** Click the button, approve the one-time code on the GitHub page that
-   opens. LeetSensei detects the approval by itself; there is no password to type and no
-   token to copy.
+1. **Connect GitHub.** With an OAuth-enabled build, approve the one-time code on GitHub and
+   LeetSensei detects approval automatically. Without a configured OAuth client ID, create a
+   fine-grained token limited to your destination repository and grant **Contents: Read and
+   write**.
 2. **Choose where solutions go.** Your repositories load automatically — pick one, then pick
-   a branch (the default branch is preselected). LeetSensei verifies the repository is
-   writable and the branch exists before saying it is ready.
+   a branch (the default branch is preselected). With an OAuth-enabled build, you can create a
+   repository in setup. With the source build's fine-grained token, create the repository on
+   GitHub first, then load it here. LeetSensei verifies the repository is writable and the
+   branch exists before saying it is ready.
 3. **Ready.** Solve problems on LeetCode; Accepted solutions are saved automatically.
 
-**Using a private repository?** LeetSensei asks for public-repository access by default. If
-your destination is private, click **Allow private repositories** and approve once more —
-nothing wider is requested unless you ask for it.
+**Using a private repository?** With OAuth, click **Allow private repositories** and approve
+the broader `repo` permission. With a fine-grained token, include only your destination
+repository and grant **Contents: Read and write**.
 
 LeetSensei only ever appends commits; it never force-pushes and never deletes files.
 
@@ -167,7 +191,7 @@ npm run verify        # format check + lint + typecheck + tests + build
 npm run format        # prettier --write
 npm run lint          # eslint
 npm run typecheck     # tsc --noEmit
-npm test              # vitest run (457 tests)
+npm test              # vitest run (592 tests)
 npm run build         # bundle for Chrome and Firefox
 npm run package       # build and produce dist/<browser>.zip
 npm run icons         # regenerate icons/*.png
@@ -214,7 +238,7 @@ No framework earns its dependency budget here; the DOM helpers in `src/ui` are ~
 npm test
 ```
 
-- **457 tests** across 30 files: unit tests for all core logic, plus integration tests for
+- **592 tests** across 34 files: unit tests for all core logic, plus integration tests for
   the GitHub layers driven by an in-memory GitHub that reproduces content-addressed blobs,
   fast-forward-only ref updates and concurrent pushes.
 - Covered explicitly: Accepted vs non-Accepted, malformed metadata, hashing determinism,
@@ -253,7 +277,8 @@ user-facing policy is [PRIVACY.md](PRIVACY.md).
   those elements, syncing stops with a clear error rather than corrupting data.
 - A repository with more than 100,000 files may be truncated by GitHub's tree API; this is
   detected, surfaced, and makes conflict detection more conservative.
-- Branches are append-only from LeetSensei's side; it will not create a branch for you.
+- Branches are append-only from LeetSensei's side; it will not create a branch in an existing
+  repository for you. It can create a whole new repository, which arrives with its default branch.
 - The revision queue is stored locally first; the repository backup is written after each
   change but needs a connection (changes are never lost — they are retried).
 

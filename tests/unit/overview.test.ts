@@ -7,6 +7,7 @@ import {
   toRevisionRows,
 } from '../../src/background/overview';
 import { createEmptyManifest } from '../../src/core/manifest';
+import { createEmptyLedger } from '../../src/core/ranking';
 import { createEmptyRevisionStore } from '../../src/core/revisions';
 import { emptySyncState, emptyAuth } from '../../src/storage/repository';
 import { defaultSettings } from '../../src/storage/settings';
@@ -31,7 +32,7 @@ function revisionStore(problemId: string, nextReviewAt: string, interval = 1) {
 
 describe('toProblemSummaries', () => {
   it('summarises each problem with its review state', () => {
-    const manifest = makeManifest([makeProblem()]);
+    const manifest = makeManifest([makeProblem({ acceptanceRate: 64.9 })]);
     const revisions = revisionStore('0217', '2024-03-06T06:07:08.000Z');
     const summaries = toProblemSummaries(manifest, revisions, NOW_DATE);
     expect(summaries).toHaveLength(1);
@@ -39,10 +40,26 @@ describe('toProblemSummaries', () => {
       problemId: '0217',
       title: 'Contains Duplicate',
       difficulty: 'Easy',
+      acceptanceRate: 64.9,
       languages: ['python3'],
       fileCount: 4,
       dueState: 'upcoming',
     });
+  });
+
+  it('keeps acceptance rate null when unavailable and carries it into revision rows', () => {
+    const summaries = toProblemSummaries(
+      makeManifest([makeProblem({ acceptanceRate: null })]),
+      revisionStore('0217', NOW),
+      NOW_DATE,
+    );
+    expect(summaries[0]?.acceptanceRate).toBeNull();
+    const rows = toRevisionRows(
+      makeManifest([makeProblem({ acceptanceRate: 42.5 })]),
+      revisionStore('0217', NOW),
+      NOW_DATE,
+    );
+    expect(rows[0]?.acceptanceRate).toBe(42.5);
   });
 
   it('reports a missing revision record as null instead of guessing', () => {
@@ -121,6 +138,7 @@ describe('buildOverview', () => {
       settings: defaultSettings(),
       manifest: createEmptyManifest(NOW),
       revisions: createEmptyRevisionStore(NOW),
+      ledger: createEmptyLedger(NOW_DATE),
       syncState: emptySyncState(),
       auth: emptyAuth(),
       pending: null,
@@ -140,6 +158,7 @@ describe('buildOverview', () => {
       settings: { ...defaultSettings(), repoOwner: 'student', repoName: 'solutions' },
       manifest: makeManifest([makeProblem()]),
       revisions: revisionStore('0217', '2024-03-01T00:00:00.000Z'),
+      ledger: createEmptyLedger(NOW_DATE),
       syncState: { ...emptySyncState(), queued: [{} as never], lastSyncedAt: NOW },
       auth: {
         token: 't',
@@ -199,6 +218,7 @@ describe('setup state', () => {
         settings,
         manifest: createEmptyManifest(NOW),
         revisions: createEmptyRevisionStore(NOW),
+        ledger: createEmptyLedger(NOW_DATE),
         syncState: emptySyncState(),
         auth,
         pending: null,

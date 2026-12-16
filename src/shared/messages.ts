@@ -26,14 +26,16 @@ export type UiMessage =
   | { type: 'revision/review'; payload: { problemId: string; rating: 'again' | 'hard' | 'easy' } }
   | { type: 'revision/set-next'; payload: { problemId: string; nextReviewAt: string } }
   | { type: 'revision/backup' }
+  | { type: 'ranking/acknowledge' }
   | { type: 'data/overview' }
   | { type: 'data/diagnostics' }
   | { type: 'github/device-start'; payload: { scope: string } }
-  | { type: 'github/device-poll'; payload: { deviceCode: string } }
+  | { type: 'github/device-poll'; payload: { deviceCode: string; scope?: string } }
   | { type: 'github/pat-save'; payload: { token: string } }
   | { type: 'github/verify' }
   | { type: 'github/list-repos' }
   | { type: 'github/list-branches'; payload: { owner: string; repo: string } }
+  | { type: 'github/create-repo'; payload: { name: string; isPrivate: boolean } }
   | {
       type: 'github/check-access';
       payload: { owner: string; repo: string; branch: string };
@@ -62,6 +64,7 @@ export const MESSAGE_TYPES: readonly UiMessage['type'][] = [
   'revision/review',
   'revision/set-next',
   'revision/backup',
+  'ranking/acknowledge',
   'data/overview',
   'data/diagnostics',
   'github/device-start',
@@ -70,6 +73,7 @@ export const MESSAGE_TYPES: readonly UiMessage['type'][] = [
   'github/verify',
   'github/list-repos',
   'github/list-branches',
+  'github/create-repo',
   'github/check-access',
   'settings/save',
   'settings/load',

@@ -135,7 +135,9 @@ describe('mapHttpError', () => {
     expect(mapHttpError(401, '', headers).retryable).toBe(false);
     expect(mapHttpError(403, 'forbidden', headers).code).toBe('forbidden');
     expect(mapHttpError(404, '', headers).code).toBe('not_found');
-    expect(mapHttpError(422, 'invalid', headers).code).toBe('remote_changed');
+    expect(mapHttpError(409, 'conflict', headers).code).toBe('conflict');
+    expect(mapHttpError(422, 'invalid', headers).code).toBe('validation_failed');
+    expect(mapHttpError(422, 'invalid', headers).retryable).toBe(false);
     expect(mapHttpError(429, '', headers).code).toBe('rate_limited');
     expect(mapHttpError(503, '', headers).code).toBe('network_error');
     expect(mapHttpError(503, '', headers).retryable).toBe(true);
@@ -155,6 +157,52 @@ describe('mapHttpError', () => {
 });
 
 describe('RestGithubClient', () => {
+  it('creates a repository with auto_init so a branch exists', async () => {
+    const { client, calls } = makeClient(() =>
+      jsonResponse(
+        {
+          name: 'solutions',
+          full_name: 'student/solutions',
+          default_branch: 'main',
+          private: false,
+          owner: { login: 'student' },
+        },
+        { status: 201 },
+      ),
+    );
+
+    const created = await client.createRepo({ name: 'solutions', isPrivate: false });
+
+    expect(created).toEqual({
+      owner: 'student',
+      name: 'solutions',
+      fullName: 'student/solutions',
+      defaultBranch: 'main',
+      isPrivate: false,
+    });
+    expect(calls[0]?.method).toBe('POST');
+    expect(calls[0]?.url).toBe('https://api.example.test/user/repos');
+    expect(calls[0]?.body).toMatchObject({ name: 'solutions', private: false, auto_init: true });
+  });
+
+  it('rejects a creation response without an owner or name', async () => {
+    const { client } = makeClient(() => jsonResponse({ default_branch: 'main' }, { status: 201 }));
+    await expect(client.createRepo({ name: 'solutions', isPrivate: true })).rejects.toMatchObject({
+      code: 'internal',
+    });
+  });
+
+  it('does not retry a repository name collision', async () => {
+    const { client, calls } = makeClient(() =>
+      textResponse('{"message":"name already exists"}', 422),
+    );
+    await expect(client.createRepo({ name: 'solutions', isPrivate: false })).rejects.toMatchObject({
+      code: 'validation_failed',
+      retryable: false,
+    });
+    expect(calls).toHaveLength(1);
+  });
+
   it('sends an authenticated request', async () => {
     const { client, calls } = makeClient(() => jsonResponse({ login: 'student' }));
     const viewer = await client.getViewer();
@@ -431,5 +479,93 @@ describe('fetch invocation contract', () => {
   it('still authenticates and maps failures when the brand check is enforced', async () => {
     const { client } = makeStrictClient(() => textResponse('Bad credentials', 401));
     await expect(client.listRepos()).rejects.toMatchObject({ code: 'auth_failed' });
+  });
+});
+
+describe('HTTP retry policy', () => {
+  it('maps 403 permissions separately from rate limiting', () => {
+    const error = mapHttpError(403, '{"message":"Resource not accessible"}', new Headers());
+    expect(error.code).toBe('forbidden');
+    expect(error.retryable).toBe(false);
+  });
+
+  it('maps a secondary rate limit 403 with retry-after as rate limited', () => {
+    const error = mapHttpError(403, 'secondary rate limit', new Headers({ 'retry-after': '2' }));
+    expect(error.code).toBe('rate_limited');
+    expect(error.retryable).toBe(true);
+  });
+
+  it('maps 409 conflict without retrying it automatically', () => {
+    const error = mapHttpError(409, '{"message":"Conflict"}', new Headers());
+    expect(error.code).toBe('conflict');
+    expect(error.retryable).toBe(false);
+  });
+
+  it('does not retry a validation 422', async () => {
+    const { client, calls } = makeClient(() => textResponse('{"message":"Invalid request"}', 422));
+    await expect(client.createTree(REF, 'tree-1', [])).rejects.toMatchObject({
+      code: 'validation_failed',
+      retryable: false,
+    });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('retries a 422 fast-forward conflict only on the ref update request', async () => {
+    let attempt = 0;
+    const { client, calls } = makeClient(() => {
+      attempt += 1;
+      return attempt === 1
+        ? textResponse('{"message":"not a fast forward"}', 422)
+        : jsonResponse({});
+    });
+    await client.updateBranch(REF, 'commit-1');
+    expect(calls).toHaveLength(2);
+  });
+
+  it('attempts repository creation only once on a server error', async () => {
+    const { client, calls } = makeClient(() => textResponse('boom', 503));
+    await expect(client.createRepo({ name: 'solutions', isPrivate: false })).rejects.toMatchObject({
+      code: 'network_error',
+    });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('attempts repository creation only once on a transport failure', async () => {
+    let calls = 0;
+    const impl: typeof fetch = async () => {
+      calls += 1;
+      throw new TypeError('Failed to fetch');
+    };
+    const client = new RestGithubClient({
+      token: 't',
+      fetchImpl: impl,
+      maxAttempts: 3,
+      sleep: async () => undefined,
+    });
+    await expect(client.createRepo({ name: 'solutions', isPrivate: false })).rejects.toMatchObject({
+      code: 'network_error',
+    });
+    expect(calls).toBe(1);
+  });
+
+  it('bounds retries for 5xx responses', async () => {
+    let calls = 0;
+    const { client } = makeClient(() => {
+      calls += 1;
+      return textResponse('boom', 500);
+    });
+    await expect(client.getViewer()).rejects.toMatchObject({ code: 'network_error' });
+    expect(calls).toBe(3);
+  });
+
+  it('rejects unsafe repository paths before issuing a request', async () => {
+    const { client, calls } = makeClient(() => jsonResponse({}));
+    await expect(client.getFileContent(REF, '../secret')).rejects.toMatchObject({
+      code: 'unsafe_path',
+    });
+    await expect(
+      client.createTree(REF, 'tree-1', [{ path: 'a/../../escape', blobSha: 'x' }]),
+    ).rejects.toMatchObject({ code: 'unsafe_path' });
+    expect(calls).toHaveLength(0);
   });
 });

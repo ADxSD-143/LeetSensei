@@ -23,11 +23,13 @@ LeetSensei/
 │   │   └── overview.ts         # read-only views for the UI
 │   ├── content/index.ts        # content script entry (leetcode.com/problems/*)
 │   ├── core/
+│   │   ├── acceptance.ts        # optional acceptance-rate validation (0-100)
 │   │   ├── conflicts.ts        # three-way conflict classification
 │   │   ├── language.ts         # LeetCode language id -> file extension
 │   │   ├── manifest.ts         # manifest schema, validation, migration, upsert
 │   │   ├── model.ts            # canonical types
 │   │   ├── normalize.ts        # the Accepted-only gate
+│   │   ├── ranking.ts          # immutable solve ledger, XP, ranks, streaks
 │   │   ├── paths.ts            # path building + traversal safety + versioning
 │   │   ├── pipeline.ts         # prepareSync / completeSync
 │   │   ├── plan.ts             # two-phase planner, README/solution rendering
@@ -46,7 +48,7 @@ LeetSensei/
 │   ├── manifest/build-manifest.ts  # shared by the build script and its tests
 │   ├── options/                # options page (html/css/ts)
 │   ├── popup/                  # popup (html/css/ts)
-│   ├── dashboard/              # dashboard (html/css/ts)
+│   ├── dashboard/              # dashboard (html/css/ts), enemies.ts tier display
 │   ├── shared/                 # browser API shim, errors, hashing, logging, validation
 │   ├── storage/                # storage area, settings, typed state repository
 │   ├── ui/                     # DOM helpers, message client, shared theme
@@ -55,8 +57,10 @@ LeetSensei/
 │   ├── helpers.ts              # fixtures/factories
 │   ├── fake-github.ts          # in-memory GitHub client
 │   ├── setup.ts                # silences expected-failure logging
-│   ├── unit/*.test.ts          # 15 files
-│   └── integration/*.test.ts   # 4 files (GitHub client, auth, commit, coordinator)
+│   ├── unit/*.test.ts          # 29 files
+│   └── integration/*.test.ts   # 5 files (LeetCode adapter, GitHub client, auth, commit, coordinator)
+├── LICENSE-MIT-HISTORICAL.md
+├── docs/CLA.md
 ├── package.json
 ├── tsconfig.json
 ├── vitest.config.ts

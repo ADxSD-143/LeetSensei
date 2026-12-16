@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { buildOverview } from '../../src/background/overview';
-import { computeProgress } from '../../src/core/progress';
-import { createEmptyRevisionStore } from '../../src/core/revisions';
-import type { RevisionStore } from '../../src/core/revisions';
+import {
+  computeRanking,
+  createEmptyLedger,
+  type SolveLedger,
+  type SolveRecord,
+} from '../../src/core/ranking';
+import { createEmptyRevisionStore, type RevisionStore } from '../../src/core/revisions';
 import { emptyAuth, emptySyncState } from '../../src/storage/repository';
 import { defaultSettings } from '../../src/storage/settings';
 import { IncompatibleOverviewError, readOverviewResponse } from '../../src/ui/overview-guard';
@@ -10,39 +14,54 @@ import { makeManifest, makeProblem } from '../helpers';
 
 const NOW = new Date('2024-03-05T06:07:08.000Z');
 
-/** A store with real review history, so derived progress is non-trivial. */
-function storeWithHistory(): RevisionStore {
-  const store = createEmptyRevisionStore(NOW.toISOString());
-  const event = (daysAgo: number, rating: 'again' | 'hard' | 'easy') => ({
-    at: new Date(Date.UTC(2024, 2, 5 - daysAgo, 9, 0, 0)).toISOString(),
-    rating,
-    intervalBeforeDays: 1,
-    intervalAfterDays: 3,
-  });
-  store.problems['0217'] = {
-    problemId: '0217',
-    slug: '0217-contains-duplicate',
-    title: 'Contains Duplicate',
-    lastReviewedAt: event(0, 'easy').at,
-    nextReviewAt: new Date(Date.UTC(2024, 2, 8, 9, 0, 0)).toISOString(),
-    currentIntervalDays: 3,
-    successfulReviews: 2,
-    history: [event(2, 'again'), event(1, 'hard'), event(0, 'easy')],
+function at(daysAgo: number): string {
+  return new Date(
+    NOW.getFullYear(),
+    NOW.getMonth(),
+    NOW.getDate() - daysAgo,
+    12,
+    0,
+    0,
+  ).toISOString();
+}
+
+/** A ledger with real solves, so the derived ranking is non-trivial. */
+function ledgerWith(records: SolveRecord[]): SolveLedger {
+  const solves: Record<string, SolveRecord> = {};
+  for (const entry of records) solves[entry.problemId] = entry;
+  return { schemaVersion: 2, generatedAt: NOW.toISOString(), solves, acknowledgedRank: 0 };
+}
+
+function solveRecord(
+  problemId: string,
+  difficulty: SolveRecord['difficulty'],
+  daysAgo: number | null,
+): SolveRecord {
+  return {
+    problemId,
+    slug: `${problemId}-slug`,
+    difficulty,
+    awardedXp:
+      difficulty === 'Easy' ? 15 : difficulty === 'Medium' ? 22 : difficulty === 'Hard' ? 30 : 0,
+    solvedAt: daysAgo === null ? null : at(daysAgo),
+    solvedAtSource: daysAgo === null ? 'manifest' : 'submission',
   };
-  return store;
 }
 
 /** The envelope the background returns, built by the real background code. */
-function realResponse(store: RevisionStore = storeWithHistory()): {
+function realResponse(ledger: SolveLedger = ledgerWith([])): {
   overview: Record<string, unknown>;
   pending: null;
   revisions: RevisionStore;
+  ledger: SolveLedger;
 } {
+  const revisions = createEmptyRevisionStore(NOW.toISOString());
   return {
     overview: buildOverview({
       settings: defaultSettings(),
       manifest: makeManifest([makeProblem()]),
-      revisions: store,
+      revisions,
+      ledger,
       syncState: emptySyncState(),
       auth: emptyAuth(),
       pending: null,
@@ -50,51 +69,76 @@ function realResponse(store: RevisionStore = storeWithHistory()): {
       version: '1.0.0',
     }) as unknown as Record<string, unknown>,
     pending: null,
-    revisions: store,
+    revisions,
+    ledger,
   };
 }
 
 describe('readOverviewResponse', () => {
   it('passes a response the current background produced through unchanged', () => {
-    const response = realResponse();
+    const ledger = ledgerWith([
+      solveRecord('0001', 'Easy', 2),
+      solveRecord('0002', 'Easy', 1),
+      solveRecord('0003', 'Hard', 0),
+    ]);
+    const response = realResponse(ledger);
     const guarded = readOverviewResponse(response, NOW);
+
     expect(guarded.recoveredProgress).toBe(false);
     expect(guarded.overview).toBe(response.overview);
     expect(guarded.pending).toBeNull();
     expect(guarded.revisions).toBe(response.revisions);
-    expect(guarded.overview.progress.streakDays).toBe(3);
+    expect(guarded.ledger).toEqual(ledger);
+    // 15 + 15 + 30 = 60 XP, three solves over three consecutive days.
+    expect(guarded.overview.progress).toMatchObject({
+      xp: 60,
+      rank: 'Ashigaru',
+      rankIndex: 1,
+      solves: 3,
+      streakDays: 3,
+      progressPercent: 10,
+    });
   });
 
-  it('derives progress when an older background omits it, instead of crashing', () => {
-    const response = realResponse();
+  it('derives the ranking when an older background omits it, instead of crashing', () => {
+    const ledger = ledgerWith([solveRecord('0001', 'Medium', 0)]);
+    const response = realResponse(ledger);
     delete response.overview.progress;
     const guarded = readOverviewResponse(response, NOW);
 
     expect(guarded.recoveredProgress).toBe(true);
-    expect(guarded.overview.progress).toEqual(computeProgress(response.revisions, NOW));
-    // The numbers are real, not placeholders: Again 1 + Hard 3 + Easy 5, three days running.
-    expect(guarded.overview.progress).toMatchObject({ xp: 9, reviews: 3, streakDays: 3 });
+    expect(guarded.overview.progress).toEqual(computeRanking(ledger, NOW));
+    expect(guarded.overview.progress).toMatchObject({ xp: 22, rank: 'Ronin', solves: 1 });
+    // A recovery must not fabricate a rank-up transition.
+    expect(guarded.overview.rankUp).toBeNull();
   });
 
-  it('treats a partially built progress object as missing', () => {
-    const response = realResponse();
-    response.overview.progress = { reviews: 3, streakDays: 'lots' };
+  it('treats a partially built ranking object as missing', () => {
+    const ledger = ledgerWith([solveRecord('0001', 'Hard', 0)]);
+    const response = realResponse(ledger);
+    response.overview.progress = { xp: 30, rank: 'Ronin' };
     const guarded = readOverviewResponse(response, NOW);
     expect(guarded.recoveredProgress).toBe(true);
-    expect(guarded.overview.progress.streakDays).toBe(3);
-    expect(guarded.overview.progress.rank).toBe('Ronin');
+    expect(guarded.overview.progress.streakDays).toBe(1);
+    expect(guarded.overview.progress.byDifficulty.Hard).toBe(1);
   });
 
-  it('derives a zero state for a profile with no reviews yet', () => {
-    const empty = createEmptyRevisionStore(NOW.toISOString());
-    const response = realResponse(empty);
+  it('derives a zero state for an empty ledger', () => {
+    const response = realResponse(createEmptyLedger(NOW));
     delete response.overview.progress;
     const guarded = readOverviewResponse(response, NOW);
-    expect(guarded.overview.progress).toMatchObject({ xp: 0, reviews: 0, streakDays: 0 });
+    expect(guarded.overview.progress).toMatchObject({
+      xp: 0,
+      rank: 'Ronin',
+      solves: 0,
+      streakDays: 0,
+      bestStreakDays: null,
+      progressPercent: 0,
+    });
   });
 
   it('does not mutate the response it was given', () => {
-    const response = realResponse();
+    const response = realResponse(ledgerWith([solveRecord('0001', 'Easy', 0)]));
     delete response.overview.progress;
     const before = JSON.stringify(response);
     readOverviewResponse(response, NOW);
@@ -113,7 +157,7 @@ describe('readOverviewResponse', () => {
   });
 
   it('reports a response with no overview at all', () => {
-    expect(() => readOverviewResponse({ pending: null, revisions: {} }, NOW)).toThrow(
+    expect(() => readOverviewResponse({ pending: null, revisions: {}, ledger: {} }, NOW)).toThrow(
       /no "overview"/,
     );
   });
@@ -123,16 +167,28 @@ describe('readOverviewResponse', () => {
     expect(() => readOverviewResponse('nope', NOW)).toThrow(/did not return an overview object/);
   });
 
-  it('refuses to guess when the revision store cannot support the derivation', () => {
+  it('refuses to guess when the solve ledger is missing', () => {
     const response = realResponse();
     delete response.overview.progress;
+    delete (response as { ledger?: unknown }).ledger;
+    expect(() => readOverviewResponse(response, NOW)).toThrow(/no usable solve ledger/);
+  });
+
+  it('refuses a ledger with an unsupported schema version', () => {
+    const response = realResponse();
+    delete response.overview.progress;
+    response.ledger = { ...response.ledger, schemaVersion: 99 };
+    expect(() => readOverviewResponse(response, NOW)).toThrow(/no usable solve ledger/);
+  });
+
+  it('refuses to render when the revision store cannot be read', () => {
+    const response = realResponse();
     response.revisions = {} as RevisionStore;
     expect(() => readOverviewResponse(response, NOW)).toThrow(/no usable revision store/);
   });
 
-  it('refuses a store whose records are malformed, rather than throwing from inside the derivation', () => {
+  it('refuses a store whose records are malformed', () => {
     const response = realResponse();
-    delete response.overview.progress;
     response.revisions = {
       schemaVersion: 1,
       generatedAt: NOW.toISOString(),

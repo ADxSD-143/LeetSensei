@@ -7,9 +7,9 @@ implementation had to choose a concrete answer, the choice is recorded under
 
 ## Product
 
-LeetSensei is an open-source browser extension that syncs Accepted LeetCode submissions to a user-selected GitHub repository, organizes each problem by official topic tags, and tracks revisions.
+LeetSensei is a proprietary, source-available browser extension that syncs Accepted LeetCode submissions to a user-selected GitHub repository, organizes each problem by official topic tags, and tracks revisions.
 
-- License: MIT
+- License: proprietary; historical MIT copies remain under the terms in LICENSE-MIT-HISTORICAL.md
 - Target browsers: Chrome, Brave, Firefox and compatible browsers
 - No telemetry, analytics, paid APIs or mandatory AI service
 

@@ -2,16 +2,17 @@
  * Enemy system: turns a solved problem into a samurai-world enemy.
  *
  * Pure logic, no DOM, no dependencies. Tier comes from LeetCode's acceptance
- * rate when it is known, and falls back to difficulty when it is not, so this
- * works today and gets sharper once `acceptanceRate` is added to ProblemSummary.
+ * rate when valid, and falls back to difficulty when it is missing or invalid.
  */
+
+import { parseAcceptanceRate } from '../core/acceptance';
 
 export type EnemyTier = 'grunt' | 'soldier' | 'elite' | 'boss';
 
 export interface EnemyInput {
   difficulty: string;
   officialTags: readonly string[];
-  /** Percent, 0-100, as shown on LeetCode. Optional until the data layer provides it. */
+  /** Percent, 0-100, as shown on LeetCode. Invalid values fall back to difficulty. */
   acceptanceRate?: number | null;
 }
 
@@ -86,8 +87,8 @@ function tierFromDifficulty(difficulty: string): EnemyTier {
 }
 
 export function enemyFor(input: EnemyInput): Enemy {
-  const rate = input.acceptanceRate;
-  const known = typeof rate === 'number' && Number.isFinite(rate);
+  const rate = parseAcceptanceRate(input.acceptanceRate);
+  const known = rate !== null;
   const tier = known ? tierFromRate(rate) : tierFromDifficulty(input.difficulty);
   const meta = TIER_META[tier];
   const tag = input.officialTags.find((t) => TAG_EPITHET[t] !== undefined);

@@ -163,3 +163,70 @@ describe('lookups', () => {
     expect(paths.has('Hash-Table/0217-contains-duplicate/README.md')).toBe(true);
   });
 });
+
+describe('acceptance rate metadata', () => {
+  it('validates and accepts a valid rate and preserves it', () => {
+    const result = validateManifest(makeManifest([makeProblem({ acceptanceRate: 64.89 })]));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.problems['0217']?.acceptanceRate).toBe(64.89);
+  });
+
+  it('accepts a legacy manifest without acceptanceRate without data loss', () => {
+    const legacyProblem = makeProblem() as unknown as Record<string, unknown>;
+    delete legacyProblem.acceptanceRate;
+    const legacy = {
+      schemaVersion: 1,
+      generatedAt: NOW,
+      problems: { '0217': legacyProblem },
+    };
+    const result = validateManifest(legacy);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const problem = result.value.problems['0217'];
+    expect(problem?.acceptanceRate).toBeNull();
+    expect(problem?.slug).toBe('0217-contains-duplicate');
+    expect(problem?.categories).toEqual(['Array', 'Hash-Table']);
+    expect(problem?.files).toHaveLength(4);
+  });
+
+  it('migrates a versionless legacy manifest with a missing rate', () => {
+    const legacyProblem = makeProblem() as unknown as Record<string, unknown>;
+    delete legacyProblem.acceptanceRate;
+    const outcome = migrateManifest({ generatedAt: NOW, problems: { '0217': legacyProblem } }, NOW);
+    expect(outcome.ok).toBe(true);
+    expect(outcome.migratedFrom).toBe(0);
+    expect(outcome.manifest?.problems['0217']?.acceptanceRate).toBeNull();
+  });
+
+  it('rejects invalid acceptance rates', () => {
+    for (const acceptanceRate of [
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      -1,
+      100.01,
+      '64.5',
+      {},
+    ]) {
+      const result = validateManifest(
+        makeManifest([makeProblem({ acceptanceRate: acceptanceRate as never })]),
+      );
+      expect(result.ok).toBe(false);
+    }
+  });
+
+  it('preserves an existing rate when a new submission omits it and updates on a valid value', () => {
+    const original = makeManifest([makeProblem({ acceptanceRate: 55 })]);
+    const preserved = upsertProblem(original, makeProblem({ acceptanceRate: null }));
+    expect(preserved.problems['0217']?.acceptanceRate).toBe(55);
+
+    const updated = upsertProblem(preserved, makeProblem({ acceptanceRate: 44.2 }));
+    expect(updated.problems['0217']?.acceptanceRate).toBe(44.2);
+  });
+
+  it('stores null when a new problem has no acceptance rate', () => {
+    const updated = upsertProblem(createEmptyManifest(NOW), makeProblem({ acceptanceRate: null }));
+    expect(updated.problems['0217']?.acceptanceRate).toBeNull();
+  });
+});

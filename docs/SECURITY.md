@@ -58,9 +58,13 @@ in [PRIVACY.md](../PRIVACY.md) and the store listing.
 
 `repo` (read/write on public _and_ private repositories) is requested **only** when you press
 **Allow private repositories**, which is shown when a private destination is needed. It is
-never requested automatically.
+never requested automatically. The requested scope is persisted only after authorization
+succeeds, so cancelling or denying the sign-in flow leaves the stored authorization settings
+unchanged. Creating a private repository does not silently widen the stored scope either.
 
-The token is never refreshed automatically: if you revoke it, LeetSensei asks you to reconnect.
+The token is never refreshed automatically: if it is revoked or expires, GitHub returns 401
+and LeetSensei reports an authentication failure; insufficient permissions map to `forbidden`
+without exposing the token. If you revoke it, LeetSensei asks you to reconnect.
 
 ## Where secrets live
 
@@ -103,8 +107,9 @@ Nothing else is collected. There is no account system, no server, and no databas
   from the submission timestamp.
 - **No deletions, ever.** When a problem's tags change, new category copies are added and old
   ones are kept until you review them. Removing tags never deletes files.
-- **No history rewriting.** `force` is never sent on a ref update; a concurrent push is
-  detected and retried on a fresh base instead.
+- **No history rewriting.** `force` is never sent on a ref update. A concurrent push to an
+  unrelated path is rebased onto; a concurrent change to a target path is detected and the
+  sync re-runs conflict detection rather than overwriting it.
 - **Path safety.** Every path is validated against traversal, absolute paths, control
   characters, illegal filename characters, Windows device names and over-length segments
   before it can reach the API (`core/paths.ts`).
@@ -159,11 +164,13 @@ Everything above is checkable in the source:
 
 ## Residual risks
 
-- **LeetCode page changes.** Verdict detection depends on page markup. A change breaks the
-  _trigger_ with a visible error; it cannot corrupt data, because the extracted content comes
-  from the API and is re-validated before use.
+- **LeetCode page changes.** Page markup only triggers a scan or polling window; the submission
+  list and details APIs determine whether a result is Accepted, and their submission IDs must
+  match. A markup change can prevent detection, but cannot turn a non-Accepted result into an
+  Accepted one.
 - **Unencrypted local storage.** Covered above; mitigated by using a repository-scoped token.
 - **`chrome.storage.local` quota.** GitHub's tree endpoint can truncate very large
-  repositories; LeetSensei detects that and reports it rather than guessing.
+  repositories; LeetSensei detects that, verifies relevant paths directly, and stops if it
+  cannot verify rather than guessing.
 - **Browser-store policy.** Store requirements change; they are re-checked before any
   submission, which has not happened yet.

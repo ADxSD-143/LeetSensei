@@ -309,10 +309,31 @@ export async function fetchViewer(token: string, fetchImpl?: FetchLike): Promise
       details: { status: 401 },
     });
   }
-  if (!response.ok) {
+  if (response.status === 403) {
+    if (
+      response.headers.get('x-ratelimit-remaining') === '0' ||
+      response.headers.get('retry-after') !== null
+    ) {
+      throw new LeetSenseiError('rate_limited', 'GitHub API rate limit reached.', {
+        details: { status: 403 },
+      });
+    }
     throw new LeetSenseiError(
       'forbidden',
+      'GitHub rejected the account check. The token may lack the required permission.',
+      { details: { status: 403 } },
+    );
+  }
+  if (response.status === 429) {
+    throw new LeetSenseiError('rate_limited', 'GitHub API rate limit reached.', {
+      details: { status: 429 },
+    });
+  }
+  if (!response.ok) {
+    throw new LeetSenseiError(
+      response.status >= 500 ? 'network_error' : 'forbidden',
       `GitHub rejected the account check (HTTP ${response.status}).`,
+      { details: { status: response.status } },
     );
   }
 

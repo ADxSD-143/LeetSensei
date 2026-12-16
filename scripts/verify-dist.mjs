@@ -4,12 +4,16 @@
 // every path the manifest references must exist, the bundles must be classic
 // scripts, and nothing dangerous may appear in the shipped code.
 import { readFile, readdir, stat } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BROWSERS = ['chrome', 'firefox'];
+const args = process.argv.slice(2);
+const release = args.includes('--release');
+const verifyZips = args.includes('--zips');
+const CLIENT_ID = (process.env.LEETSENSEI_GITHUB_CLIENT_ID ?? '').trim();
 
 const failures = [];
 const notes = [];
@@ -57,6 +61,80 @@ function htmlReferences(html) {
     paths.push(value.replace(/^\//, ''));
   }
   return paths;
+}
+
+function listFilesRecursive(directory, root = directory, result = []) {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const absolute = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      listFilesRecursive(absolute, root, result);
+    } else if (entry.isFile()) {
+      result.push(relative(root, absolute).split(sep).join('/'));
+    }
+  }
+  return result.sort();
+}
+
+/** Reads entry names from the ZIP central directory without external tools. */
+function readZipEntries(path) {
+  const buffer = readFileSync(path);
+  let eocd = -1;
+  for (let offset = buffer.length - 22; offset >= Math.max(0, buffer.length - 65557); offset -= 1) {
+    if (buffer.readUInt32LE(offset) === 0x06054b50) {
+      eocd = offset;
+      break;
+    }
+  }
+  if (eocd < 0) throw new Error('missing end-of-central-directory record');
+  const count = buffer.readUInt16LE(eocd + 10);
+  const centralOffset = buffer.readUInt32LE(eocd + 16);
+  const entries = [];
+  let offset = centralOffset;
+  for (let index = 0; index < count; index += 1) {
+    if (buffer.readUInt32LE(offset) !== 0x02014b50) {
+      throw new Error('invalid central directory entry');
+    }
+    const nameLength = buffer.readUInt16LE(offset + 28);
+    const extraLength = buffer.readUInt16LE(offset + 30);
+    const commentLength = buffer.readUInt16LE(offset + 32);
+    const name = buffer.toString('utf8', offset + 46, offset + 46 + nameLength);
+    entries.push(name);
+    offset += 46 + nameLength + extraLength + commentLength;
+  }
+  return entries;
+}
+
+function verifyZip(browser, outdir) {
+  const zipPath = `${outdir}.zip`;
+  if (!existsSync(zipPath)) {
+    if (verifyZips) fail(`[${browser}] missing release archive ${relative(ROOT, zipPath)}`);
+    return;
+  }
+  let entries;
+  try {
+    entries = readZipEntries(zipPath);
+  } catch (error) {
+    fail(
+      `[${browser}] zip is unreadable: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return;
+  }
+  const expected = listFilesRecursive(outdir);
+  const actual = [...entries].sort();
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    fail(`[${browser}] zip archive does not match dist/${browser}`);
+  }
+  if (!actual.includes('manifest.json')) fail(`[${browser}] archive has no root manifest.json`);
+  for (const name of actual) {
+    if (name.includes('\\')) fail(`[${browser}] archive entry uses a backslash: ${name}`);
+    if (name.startsWith('/') || name.includes('../')) {
+      fail(`[${browser}] archive entry escapes the package: ${name}`);
+    }
+    if (/\.(ts|map)$/.test(name) || name.includes('node_modules')) {
+      fail(`[${browser}] archive contains development file: ${name}`);
+    }
+  }
+  note(`[${browser}] archive verified (${actual.length} entries)`);
 }
 
 const DANGEROUS = [
@@ -169,12 +247,29 @@ for (const browser of BROWSERS) {
     }
   }
 
+  if (release) {
+    if (CLIENT_ID !== '') {
+      const background = await readFile(join(outdir, 'background.js'), 'utf8');
+      if (!background.includes(CLIENT_ID)) {
+        fail(`[${browser}] release bundle does not contain the configured OAuth client id`);
+      }
+    }
+    const options = await readFile(join(outdir, 'options.js'), 'utf8');
+    if (options.includes('github_pat_') || options.includes('Save token')) {
+      fail(`[${browser}] release bundle still offers the development PAT fallback`);
+    }
+    if (existsSync(join(outdir, 'background.js.map'))) {
+      fail(`[${browser}] release bundle ships a source map`);
+    }
+  }
+
   if (scriptCount < 5) {
     fail(`[${browser}] expected at least 5 bundles, found ${scriptCount}`);
   }
   note(
     `[${browser}] ${referenced.length} manifest paths resolve, ${scriptCount} bundles, ${(totalBytes / 1024).toFixed(0)} KB`,
   );
+  if (verifyZips) verifyZip(browser, outdir);
 }
 
 for (const message of notes) console.log(message);
