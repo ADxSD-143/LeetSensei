@@ -1,115 +1,66 @@
-# Contributing
+# Contributing to LeetSensei
 
-Thanks for considering a contribution. LeetSensei is a working, tested MVP; the most
-valuable contributions right now are bug reports from real browser sessions and small,
-well-tested fixes.
+LeetSensei is a proprietary, source-available project. The repository remains
+public so users can inspect it and install the extension while official
+browser-store distribution is being prepared. Public visibility does not mean
+that new contributions are automatically licensed for unrestricted reuse.
 
-## Before starting
+## Contributions by invitation
 
-1. Read [README.md](README.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
-   [docs/SECURITY.md](docs/SECURITY.md).
-2. Search existing issues and pull requests first.
-3. Discuss a substantial change (new dependency, new permission, new network destination,
-   architectural change) in an issue before implementing it.
+Work on the proprietary codebase is limited to contributors invited by the
+project owner. Before any contribution is merged, the contributor must
+complete and sign the project's separate Individual Contributor Copyright
+Assignment (see [docs/CLA.md](docs/CLA.md)), or another written agreement
+approved by the project owner.
+
+A GitHub username, commit attribution, pull request, or informal message is
+not a substitute for a signed agreement. Do not submit code until the
+ownership terms have been agreed in writing.
+
+## Development expectations
+
+For approved contributors, the existing engineering standards remain in
+force:
+
+- Only Accepted LeetCode submissions may be uploaded.
+- Never overwrite or delete a user's file silently.
+- Never rewrite branch history or force-push.
+- No telemetry, analytics, or new network destinations without an explicit
+  project decision.
+- No secrets in the bundle, logs, tests, or repository.
+- Never claim a result that was not verified.
+- Add tests for behaviour changes and regression tests for bug fixes.
+- Keep core logic pure; put I/O in the appropriate adapters and service layers.
+- Respect the module boundaries documented in
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Development setup
 
-```bash
-git clone https://github.com/ADxSD-143/LeetSensei.git
-cd LeetSensei
-npm ci --include=dev      # --include=dev matters when NODE_ENV=production is set
-npm run verify            # format check + lint + typecheck + tests + build
-```
+    git clone https://github.com/ADxSD-143/LeetSensei.git
+    cd LeetSensei
+    npm ci --include=dev
+    npm run verify
 
 Other useful commands:
 
-```bash
-npm run format            # prettier --write
-npm run lint              # eslint
-npm run typecheck         # tsc --noEmit
-npm test                  # vitest run
-npm run test:watch
-npm run build -- --watch  # rebuild on change
-```
+    npm run format
+    npm run lint
+    npm run typecheck
+    npm test
+    npm run test:watch
+    npm run build -- --watch
 
-Load `dist/chrome` or `dist/firefox` in your browser to try a change. See
-[docs/INSTALLATION.md](docs/INSTALLATION.md).
-
-## Non-negotiable rules
-
-These protect users, and a pull request that breaks one will not be merged:
-
-1. **Only Accepted submissions may be uploaded.** The gate is in `src/core/normalize.ts`;
-   do not add another path around it.
-2. **Never overwrite or delete a user's file silently.** Every planned write goes through
-   `core/conflicts.ts`. Deletion is not implemented on purpose.
-3. **Never rewrite branch history.** `force` must never be sent on a ref update.
-4. **No telemetry, analytics, or new network destinations** without an explicit project
-   decision recorded in [docs/SECURITY.md](docs/SECURITY.md).
-5. **No secrets in the bundle, the logs, the tests or the repository.** The OAuth device flow
-   exists precisely because a public extension cannot hold a client secret.
-6. **Never claim a result that was not verified.** An unconfirmed write is reported as
-   unconfirmed.
-7. **No false success messages, and no fabricated data in fixtures.** Fixtures must be
-   sanitised, shaped like the real payload, and clearly synthetic.
-
-## Code expectations
-
-- **Strict TypeScript.** No `any`, no non-null assertions, no unchecked index access. The
-  project enables `noUncheckedIndexedAccess` and `verbatimModuleSyntax`; `npm run typecheck`
-  is the gate.
-- **No new runtime dependencies.** The extension ships zero. Dev dependencies are fine when
-  they earn their place, but explain why in the pull request.
-- **Keep `core/` pure.** No DOM, no network, no storage in `src/core/*`. That purity is what
-  makes the logic testable; I/O belongs in `src/github/*` and `src/adapters/*`.
-- **Respect the module boundaries** in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). In
-  particular, only `background/coordinator.ts` mutates state, and the UI only talks to the
-  background through `src/shared/messages.ts`.
-- **Render with `textContent`.** Never build HTML from page or API data.
-- **Comments explain _why_, not _what_.** The existing code is commented in that style.
-- Formatting and linting are automated: run `npm run format` before committing.
-
-## Tests
-
-Every behaviour change needs a test, and every bug fix needs a regression test that fails
-before the fix.
-
-- Unit tests live in `tests/unit/*.test.ts` and mirror the module they cover.
-- Integration tests live in `tests/integration/*.test.ts` and use
-  `tests/fake-github.ts`. **Never point a test at a real repository, and never require
-  network access.** CI has no credentials and must not need any.
-- `tests/fake-github.ts` is expected to model GitHub's real constraints: content-addressed
-  blobs, fast-forward-only ref updates, immutable trees. If you need a new failure mode, add
-  a knob to the fake rather than weakening a test.
-
-State what you ran in the pull request, and what the result was. If you could not run
-something (for example a real browser), say so.
-
-## Adding a LeetCode language
-
-One line in the `LANGUAGE_TABLE` in `src/core/language.ts`, plus a case in
-`tests/unit/language.test.ts` if the alias behaviour is interesting. Use the exact language
-id LeetCode reports.
-
-## Reporting a LeetCode page change
-
-If detection stops working, include:
-
-- the popup's status message (it names the failure),
-- the problem URL,
-- your browser and version,
-- whether the submission was Accepted.
-
-The API-based extraction is validated by live queries; only the verdict trigger depends on
-page markup, so a page change usually means one predicate in
-`src/adapters/leetcode/detect.ts`.
+Load dist/chrome or dist/firefox in a local browser for approved development
+and testing. See [docs/INSTALLATION.md](docs/INSTALLATION.md).
 
 ## Pull requests
 
-Include: what changed and why, how it was tested, the commands you ran, and links to relevant
-issues. Add screenshots for UI changes. Call out any compatibility, permission, migration or
-security implication explicitly.
+Only invited contributors with an executed written agreement may submit
+implementation pull requests. Include the purpose, tests run, results,
+screenshots for UI changes, and any compatibility, permission, migration or
+security implications.
 
 ## Security issues
 
-Do not open a public issue. Follow [docs/SECURITY.md](docs/SECURITY.md#reporting-a-vulnerability).
+Do not open a public issue for vulnerabilities. Follow
+[docs/SECURITY.md](docs/SECURITY.md#reporting-a-vulnerability).
