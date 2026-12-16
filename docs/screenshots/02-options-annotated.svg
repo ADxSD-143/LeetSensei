@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1595" height="3384" viewBox="0 0 1595 3384">
+<image href="options.png" width="1595" height="3384"/>
+<circle cx="340" cy="500" r="75" fill="none" stroke="#ff3030" stroke-width="14"/><circle cx="340" cy="500" r="42" fill="#d71920" stroke="white" stroke-width="5"/><text x="340" y="516" text-anchor="middle" font-family="Arial" font-size="44" font-weight="bold" fill="white">1</text>
+<circle cx="520" cy="900" r="90" fill="none" stroke="#ff3030" stroke-width="14"/><circle cx="520" cy="900" r="50" fill="#d71920" stroke="white" stroke-width="5"/><text x="520" y="917" text-anchor="middle" font-family="Arial" font-size="48" font-weight="bold" fill="white">2</text>
+</svg>
