@@ -1,21 +1,84 @@
-MIT License
+LEETSENSEI PROPRIETARY SOFTWARE LICENCE
+Version 1.0 — 16 December 2026
 
-Copyright (c) 2026 aditya narayan
+Copyright (c) 2026 Aditya Narayan. All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. OWNERSHIP
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+LeetSensei, including its source code, object code, user interface, visual
+designs, documentation, original assets, branding and other original materials,
+is proprietary software. Subject to third-party rights and the historical MIT
+grant described in LICENSE-MIT-HISTORICAL.md, the rights in original material
+owned by the copyright holder are reserved by Aditya Narayan.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+This notice does not claim ownership of LeetCode, GitHub, browser platforms,
+third-party libraries, contributor-owned material not assigned to the
+copyright holder, or other third-party intellectual property.
+
+2. LIMITED PERSONAL INSTALLATION AND USE
+
+For a copy or release first made available under this licence, the copyright
+holder grants an individual end user a limited, personal, non-exclusive,
+non-transferable, revocable licence to download, build from the unmodified
+source, install and use one copy of LeetSensei for personal, non-commercial
+purposes.
+
+This permission is intended to let users install and use the extension while
+it is distributed directly from this public repository. It does not grant
+permission to publish, sell, sublicense, host, or redistribute copies.
+
+3. RESTRICTIONS
+
+Except where this licence expressly permits it or applicable law does not
+allow the restriction, you must not:
+
+- sell, rent, lease, sublicense, or commercially exploit LeetSensei;
+- redistribute, republish, mirror, or make available copies of its source code
+  or binaries;
+- modify, adapt, translate, or create derivative works from the proprietary
+  portions of LeetSensei;
+- remove or alter copyright, trademark, or proprietary notices;
+- use the LeetSensei name, logo, or branding in a way that suggests
+  endorsement, affiliation, or an official release without written permission;
+- use the software in a way that infringes third-party rights or applicable law.
+
+4. PERMISSION FOR OTHER USES
+
+Commercial use, redistribution, modification, integration into another
+product, and other uses outside the limited grant above require prior written
+permission or a separate written licence from the copyright holder.
+
+5. THIRD-PARTY MATERIAL AND HISTORICAL VERSIONS
+
+Third-party components remain governed by their own licences and notices.
+Versions or copies distributed under the MIT licence before this transition
+remain subject to the historical MIT grant. See LICENSE-MIT-HISTORICAL.md.
+Nothing in this file purports to withdraw rights already granted under MIT.
+
+6. NO WARRANTY
+
+To the maximum extent permitted by applicable law, LeetSensei is provided
+"AS IS", without warranties or conditions of any kind, express or implied,
+including merchantability, fitness for a particular purpose and
+non-infringement. The copyright holder is not liable for claims or damages
+arising from use of the software, except to the extent liability cannot
+lawfully be excluded.
+
+7. TERMINATION
+
+The limited licence ends automatically if you materially breach its terms.
+Upon termination, you must stop using and delete copies in your possession,
+except where retention is required by law.
+
+8. CONTACT AND GOVERNING LAW
+
+For written licensing permission, contact the copyright holder through the
+GitHub profile at https://github.com/ADxSD-143.
+
+This draft is intended for an individual copyright holder based in India.
+Applicable law, jurisdiction and enforceability should be reviewed by an
+Indian intellectual-property lawyer before commercial distribution.
+
+This licence applies only to proprietary material for which the copyright
+holder owns or controls the relevant rights. It does not override third-party
+licences, contributor rights, or the historical MIT permissions.
