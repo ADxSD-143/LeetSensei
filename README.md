@@ -1,6 +1,6 @@
 # LeetSensei
 
-An open-source browser extension that automatically syncs **Accepted** LeetCode submissions to GitHub, organizes them by official topic tag, and tracks revisions.
+A proprietary browser extension that automatically syncs **Accepted** LeetCode submissions to GitHub, organizes them by official topic tag, and tracks revisions.
 
 Built with zero runtime dependencies, no telemetry, and no required paid services.
 
@@ -85,11 +85,14 @@ regenerating them: [docs/screenshots/README.md](docs/screenshots/README.md).
 
 ## Installation
 
+LeetSensei is source-available but proprietary; it is not an open-source project. The repository is public so users can inspect the project and install it while official browser-store distribution is being prepared. Personal, non-commercial installation and use of an unmodified copy are permitted under [LICENSE](LICENSE). Redistribution, modification and commercial use require separate written permission, except for rights already granted under the historical MIT licence described below.
+
+
 > **Chrome Web Store:** 1.0.0 is being prepared for submission. This section will link to the
 > listing once it is approved. Until then, install from source below — it is the same build
 > reviewers will see.
 
-### From source (developers)
+### From source (personal installation)
 
 ```bash
 git clone https://github.com/ADxSD-143/LeetSensei.git
@@ -260,13 +263,15 @@ Practical fixes: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 See [ROADMAP.md](ROADMAP.md).
 
-## Contributing
+## Contributions
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+Contributions are accepted by invitation only. Contributors must agree to the project's written intellectual-property assignment before work is merged. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## License
+## Licence and ownership
 
-MIT. See [LICENSE](LICENSE).
+LeetSensei is proprietary software owned personally by Aditya Narayan, subject to third-party rights and the rights of contributors. The current terms are in [LICENSE](LICENSE).
+
+**Historical MIT grant:** Versions and copies distributed under MIT before 16 December 2026 remain governed by that MIT licence. This transition does not revoke or narrow permissions already granted for those versions. The original notice is preserved in [LICENSE-MIT-HISTORICAL.md](LICENSE-MIT-HISTORICAL.md). The proprietary terms apply only to material first published under those terms, to the extent the relevant rights are owned or controlled by the copyright holder.
 
 Problem statements, test data and metadata remain the property of LeetCode. LeetSensei
 stores only the source code you submitted and the metadata needed to organise it.
