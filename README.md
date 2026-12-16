@@ -86,6 +86,8 @@ regenerating them: [docs/screenshots/README.md](docs/screenshots/README.md).
 
 ## Installation
 
+**New here? Start with the [step-by-step installation guide](docs/INSTALLATION.md)** — it covers the Beta download, browser installation, GitHub token permissions, first sync and troubleshooting.
+
 LeetSensei is source-available but proprietary; it is not an open-source project. The repository is public so users can inspect the project and install it while official browser-store distribution is being prepared. Personal, non-commercial installation and use of an unmodified copy are permitted under [LICENSE](LICENSE). Redistribution, modification and commercial use require separate written permission, except for rights already granted under the historical MIT licence described below.
 
 > **Chrome Web Store:** 1.0.0 is being prepared for submission. This section will link to the
