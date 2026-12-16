@@ -2,8 +2,8 @@
   "name": "leetsensei",
   "version": "1.0.0",
   "private": true,
-  "description": "Open-source browser extension that syncs Accepted LeetCode submissions to GitHub, organizes them by topic, and tracks revisions.",
-  "license": "MIT",
+  "description": "Proprietary browser extension that syncs Accepted LeetCode submissions to GitHub, organizes them by topic, and tracks revisions.",
+  "license": "UNLICENSED",
   "type": "module",
   "engines": {
     "node": ">=20.11.0"
