@@ -63,11 +63,13 @@ Never share your token in a screenshot, chat, issue, or commit. Anyone who has i
 
 The setup should reach **Ready**. Before solving, use **Verify token** / **Verify again** if that control is visible. A successful setup should confirm that the repository is reachable, write access is available, and the selected branch exists.
 
-![Example of the three-step LeetSensei setup screen. The current source build may show a token field instead of the OAuth button pictured.](screenshots/store/01-connect-annotated.svg)
+**Setup screen reference:** this screenshot shows the three-step onboarding flow. Depending on how the build was configured, the GitHub step may show OAuth sign-in or a fine-grained token field.
 
-The Options page contains the GitHub account and destination repository settings. The exact layout may vary slightly between builds:
+![LeetSensei three-step onboarding screen](screenshots/store/01-connect.png)
 
-![Options page: GitHub account and destination repository sections](screenshots/02-options-annotated.svg)
+**Options screen reference:** the full Options page shows the GitHub account, destination repository, synchronization and revision settings. Find the sections by their visible headings; the numbered steps above explain what to enter.
+
+![LeetSensei Options page](screenshots/options.png)
 
 ## Part E — Make your first sync
 
