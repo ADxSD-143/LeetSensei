@@ -3,6 +3,7 @@
 **This guide is for the current Beta/source build.** LeetSensei is not yet available in the Chrome Web Store or Firefox Add-ons. You do not need Node.js or a terminal if you use the ready-made GitHub Actions build.
 
 > **Before you start**
+>
 > - A GitHub account.
 > - Chrome or Brave on desktop (recommended for this guide).
 > - A LeetCode account that you can sign into in the same browser.
